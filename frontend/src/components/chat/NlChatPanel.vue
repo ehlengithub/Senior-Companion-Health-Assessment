@@ -370,14 +370,14 @@ onBeforeUnmount(() => {
     border-radius: 50%;
 
     &.is-open {
-      background: #7ef0b0;
+      background: var(--nl-dot-on-dark-ok);
     }
     &.is-connecting {
-      background: #ffe08a;
+      background: var(--nl-dot-on-dark-warn);
     }
     &.is-closed,
     &.is-exhausted {
-      background: #ffc2bd;
+      background: var(--nl-dot-on-dark-bad);
     }
   }
   /* 头部内的按钮在深底上要反色，否则 Element Plus 的默认文字色会看不见。 */

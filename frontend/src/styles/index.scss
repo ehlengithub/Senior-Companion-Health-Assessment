@@ -45,6 +45,37 @@
   --nl-purple-bg: #{$nl-purple-bg};
   --nl-neutral-chip: #{$nl-neutral-chip};
 
+  /* ----------- 状态色（§2.3，订单/用药/消息三处共用，禁止业务组件内另配） ----------- */
+  --nl-state-pending: #{$nl-state-pending};
+  --nl-state-pending-bg: #{$nl-state-pending-bg};
+  --nl-state-active: #{$nl-state-active};
+  --nl-state-active-bg: #{$nl-state-active-bg};
+  --nl-state-done: #{$nl-state-done};
+  --nl-state-done-bg: #{$nl-state-done-bg};
+  --nl-state-warn: #{$nl-state-warn};
+  --nl-state-warn-bg: #{$nl-state-warn-bg};
+  --nl-state-danger: #{$nl-state-danger};
+  --nl-state-danger-bg: #{$nl-state-danger-bg};
+  --nl-state-neutral: #{$nl-state-neutral};
+  --nl-state-neutral-bg: #{$nl-state-neutral-bg};
+
+  /* ----------- 四端角色色（默认家属端，[data-role] 覆盖） ----------- */
+  --nl-role-elder: #{$nl-elder};
+  --nl-role-elder-light: #{$nl-elder-light};
+  --nl-role-elder-accent: #{$nl-elder-accent};
+  --nl-role-companion: #{$nl-companion};
+  --nl-role-companion-light: #{$nl-companion-light};
+  --nl-role-admin: #{$nl-admin};
+  --nl-role-admin-light: #{$nl-admin-light};
+
+  --nl-text-disabled: #{$nl-text-disabled};
+
+  /* ----------- 装饰性中性色 ----------- */
+  --nl-dot-on-dark-ok: #{$nl-dot-on-dark-ok};
+  --nl-dot-on-dark-warn: #{$nl-dot-on-dark-warn};
+  --nl-dot-on-dark-bad: #{$nl-dot-on-dark-bad};
+  --nl-skeleton-shine: #{$nl-skeleton-shine};
+
   /* ----------- 排行榜奖牌 ----------- */
   --nl-rank-1: #{$nl-rank-1};
   --nl-rank-2: #{$nl-rank-2};
@@ -73,10 +104,12 @@
   --nl-gap-item: #{$nl-space-3}; // 区块内条目之间
 
   /* ----------- 圆角 ----------- */
+  --nl-radius-sm: #{$nl-radius-sm};
   --nl-radius-card: #{$nl-radius-card};
   --nl-radius-btn: #{$nl-radius-btn};
   --nl-radius-chip: #{$nl-radius-chip};
   --nl-radius-input: #{$nl-radius-input};
+  --nl-radius-sheet: #{$nl-radius-sheet};
   --nl-radius-pill: #{$nl-radius-pill};
 
   /* ----------- 阴影 ----------- */
@@ -127,17 +160,19 @@
        白字 on 语义色底   = success 2.76 / warning 2.35 / danger 3.76（实心按钮更糟）
      切到加深版后两头同时改善：描边文字 ≥4.87:1，白字底色 ≥5.41:1。 */
   --el-color-primary: var(--nl-primary-text);
-  --el-color-primary-light-3: #{$nl-primary-light};
-  --el-color-primary-light-5: #{$nl-primary-ghost};
-  --el-color-primary-light-7: #{$nl-primary-light};
-  --el-color-primary-light-9: #{$nl-primary-ghost};
-  --el-color-primary-dark-2: #{$nl-primary-dark};
+  /* ⚠️ 这几档必须用 var() 而不是 SCSS 插值：角色主题会覆盖 --nl-primary-light 等，
+     写死成编译期字面量会导致切换角色后 Element Plus 控件仍停在蓝色。 */
+  --el-color-primary-light-3: var(--nl-primary-light);
+  --el-color-primary-light-5: var(--nl-primary-ghost);
+  --el-color-primary-light-7: var(--nl-primary-light);
+  --el-color-primary-light-9: var(--nl-primary-ghost);
+  --el-color-primary-dark-2: var(--nl-primary-dark);
   --el-color-danger: var(--nl-danger-text);
-  --el-color-danger-light-3: #{$nl-danger-bg};
+  --el-color-danger-light-3: var(--nl-danger-bg);
   --el-color-warning: var(--nl-warning-text);
-  --el-color-warning-light-3: #{$nl-warning-bg};
+  --el-color-warning-light-3: var(--nl-warning-bg);
   --el-color-success: var(--nl-success-text);
-  --el-color-success-light-3: #{$nl-success-bg};
+  --el-color-success-light-3: var(--nl-success-bg);
 
   --el-font-size-base: var(--nl-font-body);
   --el-font-size-small: var(--nl-font-caption);
@@ -145,6 +180,50 @@
   --el-border-radius-base: var(--nl-radius-btn);
   --el-border-radius-small: var(--nl-radius-chip);
 
+}
+
+/* ==========================================================================
+   角色主题（《设计定位》v1.0 §2.1 / §6）
+   --------------------------------------------------------------------------
+   四端共用同一套「语义令牌名」，取值按角色切换：--nl-primary 永远表示
+   「当前角色的主色」，业务组件只写 var(--nl-primary)，不必判断角色。
+
+   绑定在 <html data-role="FAMILY|ELDER|COMPANION|ADMIN"> 上，由
+   utils/theme.js 在登录态变化时写入；未登录时该属性不存在，
+   自动落回 :root 的家属端蓝。
+
+   取值均已实测：四色作白底文字与白字底色均 ≥4.5:1（§2.1 要求）。
+   ========================================================================== */
+html[data-role='FAMILY'] {
+  --nl-primary: #{$nl-primary};
+  --nl-primary-dark: #{$nl-primary-dark};
+  --nl-primary-light: #{$nl-primary-light};
+  --nl-primary-ghost: #{$nl-primary-ghost};
+  --nl-primary-text: #{$nl-primary};
+}
+
+html[data-role='ELDER'] {
+  --nl-primary: #{$nl-elder};
+  --nl-primary-dark: #9a4607;
+  --nl-primary-light: #{$nl-elder-light};
+  --nl-primary-ghost: #fffaf4;
+  --nl-primary-text: #{$nl-elder};
+}
+
+html[data-role='COMPANION'] {
+  --nl-primary: #{$nl-companion};
+  --nl-primary-dark: #0b6049;
+  --nl-primary-light: #{$nl-companion-light};
+  --nl-primary-ghost: #f4fbf8;
+  --nl-primary-text: #{$nl-companion};
+}
+
+html[data-role='ADMIN'] {
+  --nl-primary: #{$nl-admin};
+  --nl-primary-dark: #2b3142;
+  --nl-primary-light: #{$nl-admin-light};
+  --nl-primary-ghost: #f6f7f9;
+  --nl-primary-text: #{$nl-admin};
 }
 
 /* ==========================================================================

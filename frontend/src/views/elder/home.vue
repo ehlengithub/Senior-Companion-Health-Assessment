@@ -481,7 +481,9 @@ function goMedication() {
 }
 
 .greeting {
-  background: linear-gradient(135deg, var(--nl-primary-ghost) 0%, #f7faff 100%);
+  /* 终点用卡片白而不是写死 #f7faff：角色主色换掉后，浅蓝的固定收尾会与新的
+     暖色（老人端 #B45309）不协调 —— 令牌化后整条渐变都跟着角色走。 */
+  background: linear-gradient(135deg, var(--nl-primary-ghost) 0%, var(--nl-bg-card) 100%);
   border: 1px solid var(--nl-primary-light);
 
   &__inner {

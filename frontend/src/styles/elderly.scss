@@ -10,27 +10,36 @@
      - 可点击元素高度 >= 48px（按钮 56px）
      - 文字对比度 >= 4.5:1（WCAG AA）
      - Tab Bar / 导航栏同步放大
-     - 主色切到 #1557C8 提升对比
+     （主色不再由本文件切换 —— 归 <html data-role> 的角色主题管，见 index.scss）
    ========================================================================== */
 
 html.elderly-mode {
-  /* 主色加深，提升对比度 */
-  --nl-primary: #{$nl-primary-dark};
-  --nl-text-link: #{$nl-primary-dark};
+  /* ⚠️ 这里**不再覆盖 --nl-primary**。
+     《设计定位》v1.0 §3.2 只规定大字模式的字号，没有要求换主色；而 §2.1 的
+     四端主色本身已实测 ≥4.5:1（老人端 #B45309 = 5.02:1），无需再压暗。
+     反过来若在这里写死加深色，会盖掉 html[data-role='ELDER'] 的橙色 ——
+     同样的选择器权重 (0,2,1)，靠源序决定，一旦引入角色主题就会互相打架。
+     主色归角色主题管，字号归这里管，两件事分开。 */
 
-  /* 字阶整体 ×1.25（保留层级关系，最小 18px） */
-  --nl-font-display: #{$nl-font-display * 1.25};
-  --nl-font-h1: #{$nl-font-h1 * 1.25}; // 27.5
-  --nl-font-h2: #{$nl-font-h2 * 1.25}; // 22.5
-  --nl-font-h3: #{$nl-font-h3 * 1.25}; // 20
-  --nl-font-body: #{$elderly-font-min}; // 18px 基线
-  --nl-font-caption: #{$nl-font-caption * 1.25}; // 15
-  --nl-font-micro: #{$nl-font-micro * 1.25}; // 12.5
+  /* 字阶按 §3.2「大字模式」表逐项取值（不是机械 ×1.25，规范给了明确数值） */
+  --nl-font-display: 34px;
+  --nl-font-h1: #{$nl-font-h1-elderly}; // 30
+  --nl-font-h2: #{$nl-font-h2-elderly}; // 24
+  --nl-font-h3: #{$nl-font-body-elderly}; // 20（= 大字后的强调正文）
+  --nl-font-body: #{$nl-font-body-elderly}; // 20
+  --nl-font-caption: #{$nl-font-caption-elderly}; // 16
+  --nl-font-micro: 14px;
+  --nl-font-btn: #{$nl-font-btn-elderly}; // 22
 
-  /* 行高同步 */
-  --nl-lh-h1: #{$nl-font-h1 * 1.25 * 1.4};
-  --nl-lh-h2: #{$nl-font-h2 * 1.25 * 1.4};
-  --nl-lh-body: 1.8em;
+  /* 行高严格按 §3.2 的 字号/行高 配对 */
+  --nl-lh-display: 44px;
+  --nl-lh-h1: #{$nl-lh-h1-elderly}; // 40
+  --nl-lh-h2: #{$nl-lh-h2-elderly}; // 34
+  --nl-lh-h3: #{$nl-lh-body-elderly}; // 30
+  --nl-lh-body: #{$nl-lh-body-elderly}; // 30
+  --nl-lh-caption: #{$nl-lh-caption-elderly}; // 24
+  --nl-lh-micro: 20px;
+  --nl-lh-btn: #{$nl-lh-btn-elderly}; // 30
 
   /* 正文颜色加深（去灰对比） */
   --nl-text-1: #111827;
@@ -182,22 +191,30 @@ html.elderly-mode {
    ========================================================================== */
 @media (min-width: 768px) {
   html.elderly-mode {
-    --nl-font-body: 14px !important;
+    --nl-font-display: 28px !important;
+    --nl-font-body: 16px !important;
     --nl-font-h1: 22px !important;
     --nl-font-h2: 18px !important;
     --nl-font-h3: 16px !important;
-    --nl-font-caption: 12px !important;
+    --nl-font-caption: 13px !important;
+    --nl-font-micro: 12px !important;
+    --nl-font-btn: 16px !important;
     --nl-touch-min: 44px !important;
     --nl-btn-height: 48px !important;
     --nl-navbar-height: 56px !important;
     --nl-tabbar-height: 62px !important;
-    --nl-lh-body: 22px !important;
+    --nl-lh-display: 36px !important;
+    --nl-lh-h1: 30px !important;
+    --nl-lh-h2: 26px !important;
+    --nl-lh-h3: 24px !important;
+    --nl-lh-body: 24px !important;
+    --nl-lh-caption: 20px !important;
     --nl-gutter: 16px !important;
     --nl-gap-section: 24px !important;
     --nl-border-width: 1px !important;
 
     body {
-      font-size: 14px;
+      font-size: 16px;
     }
   }
 }

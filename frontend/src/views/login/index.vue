@@ -173,7 +173,9 @@ applyDemoAccount(activeRole.value)
       <div class="login__logo">
         <svg viewBox="0 0 32 32" width="36" height="36" fill="none" xmlns="http://www.w3.org/2000/svg">
           <path d="M16 28S4 20 4 12.5C4 8 7.5 4.5 11 4.5c1.7 0 3.6.7 5 2.7 1.4-2 3.3-2.7 5-2.7 3.5 0 7 3.5 7 8C28 20 16 28 16 28z" fill="white" />
-          <path d="M9 14h4M19 14h4" stroke="#1D6FF2" stroke-width="1.5" stroke-linecap="round" />
+          <!-- 心形眼睛用 style 而非 stroke 属性引用令牌：SVG 表现属性不支持 var()，
+               而这些"眼睛"是为了透出 logo 底色（--nl-primary），必须跟着角色主题走 -->
+          <path d="M9 14h4M19 14h4" style="stroke: var(--nl-primary)" stroke-width="1.5" stroke-linecap="round" />
         </svg>
       </div>
       <h1 class="login__title">银龄伴诊</h1>
