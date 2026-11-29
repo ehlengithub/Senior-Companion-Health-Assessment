@@ -166,5 +166,173 @@ class MdSkipDirsTest(unittest.TestCase):
             self.assertEqual(leaked, [], "%s 下的 .md 不该被扫到" % seg)
 
 
+class CheckRoleCodesTest(unittest.TestCase):
+    """check_role_codes：后端 RoleConstants ↔ 前端 store ROLES ↔ theme.js KNOWN_ROLES。
+
+    角色是跨语言契约。后端加了角色而前端没跟上时，那个角色会**静默用错主色**
+    （落回 :root 的家属端蓝），不报错、不红任何测试 —— 这正是这道门禁要治的病。
+    """
+
+    def test_three_sources_agree_in_current_repo(self):
+        ok, detail, _ = gc.check_role_codes()
+        self.assertTrue(ok, detail)
+
+    def test_backend_all_is_parsed(self):
+        roles, err = gc.read_backend_roles()
+        self.assertEqual(err, "")
+        self.assertEqual(roles, {"ELDER", "FAMILY", "COMPANION", "ADMIN"})
+
+    def test_store_roles_are_parsed(self):
+        roles, err = gc.read_store_roles()
+        self.assertEqual(err, "")
+        self.assertEqual(roles, {"ELDER", "FAMILY", "COMPANION", "ADMIN"})
+
+    def test_theme_roles_are_parsed(self):
+        roles, err = gc.read_theme_roles()
+        self.assertEqual(err, "")
+        self.assertEqual(roles, {"ELDER", "FAMILY", "COMPANION", "ADMIN"})
+
+    def test_extra_frontend_role_is_reported(self):
+        """前端多出一个后端没有的角色 → 必须报出来（这正是要拦的漂移）。"""
+        original = gc.read_theme_roles
+
+        def fake_theme_roles():
+            return {"ELDER", "FAMILY", "COMPANION", "ADMIN", "NURSE"}, ""
+
+        gc.read_theme_roles = fake_theme_roles
+        try:
+            ok, detail, _ = gc.check_role_codes()
+        finally:
+            gc.read_theme_roles = original
+        self.assertFalse(ok)
+        self.assertIn("NURSE", detail)
+
+    def test_missing_frontend_role_is_reported(self):
+        """前端少一个后端已有的角色 → 同样必须报出来。"""
+        original = gc.read_theme_roles
+
+        def fake_theme_roles():
+            return {"ELDER", "FAMILY"}, ""
+
+        gc.read_theme_roles = fake_theme_roles
+        try:
+            ok, detail, _ = gc.check_role_codes()
+        finally:
+            gc.read_theme_roles = original
+        self.assertFalse(ok)
+        self.assertIn("COMPANION", detail)
+
+    def test_unreadable_source_returns_failure_not_pass(self):
+        """读不到源文件时必须 FAIL —— 不能把「查不了」当成「没问题」。"""
+        original = gc.read_backend_roles
+
+        def fake_backend_roles():
+            return set(), "找不到文件"
+
+        gc.read_backend_roles = fake_backend_roles
+        try:
+            ok, detail, _ = gc.check_role_codes()
+        finally:
+            gc.read_backend_roles = original
+        self.assertFalse(ok)
+
+
+class CheckStateColorsTest(unittest.TestCase):
+    """check_state_colors：design.md §2.2 状态色表 ↔ NlStatusChip 的 SCOPES 映射。
+
+    design.md §2.2 写着「**开发直接抄这张表**」—— 照抄的前提是它与真正生效的代码一致。
+    漂了的后果是同一个「已完成」在订单 / 用药 / 消息三处不同色。
+    """
+
+    def test_current_repo_is_consistent(self):
+        ok, detail, _ = gc.check_state_colors()
+        self.assertTrue(ok, detail)
+
+    def test_all_component_mappings_are_documented(self):
+        """组件里的每一条 (scope, status) 都要在设计表里出现。"""
+        scopes, err = gc.read_chip_scopes()
+        self.assertEqual(err, "")
+        rows, err = gc.read_design_state_rows()
+        self.assertEqual(err, "")
+        self.assertEqual(set(scopes) - set(rows), set())
+
+    def test_all_design_rows_exist_in_component(self):
+        """设计表里的每一行都要在组件里存在（表不能多写）。"""
+        scopes, err = gc.read_chip_scopes()
+        self.assertEqual(err, "")
+        rows, err = gc.read_design_state_rows()
+        self.assertEqual(err, "")
+        self.assertEqual(set(rows) - set(scopes), set())
+
+    def test_tone_vars_are_read_from_component_css(self):
+        """tone → 颜色令牌的对应必须从组件自己的 CSS 里读，不在脚本里抄第二份。"""
+        tone_vars, err = gc.read_chip_tone_vars()
+        self.assertEqual(err, "")
+        self.assertIn('success', tone_vars)
+        self.assertIn('neutral', tone_vars)
+        self.assertEqual(tone_vars['success'][0], '--nl-state-done')
+        # neutral 档用的是 --nl-state-pending（不是 --nl-state-neutral）
+        self.assertEqual(tone_vars['neutral'][0], '--nl-state-pending')
+
+    def test_color_drift_is_reported(self):
+        """组件改了颜色而表没改 → 必须报出来。"""
+        original = gc.read_chip_scopes
+
+        def fake_scopes():
+            return {('order', 'COMPLETED'): 'info'}, ""
+
+        gc.read_chip_scopes = fake_scopes
+        try:
+            ok, detail, _ = gc.check_state_colors()
+        finally:
+            gc.read_chip_scopes = original
+        self.assertFalse(ok)
+        self.assertIn("order/COMPLETED", detail)
+
+    def test_missing_row_is_reported(self):
+        """表里少一行 → 必须报出来（方向是「组件有设计表无」）。"""
+        original = gc.read_design_state_rows
+
+        def fake_rows():
+            return {('order', 'COMPLETED'): ('--nl-state-done', '--nl-state-done-bg')}, ""
+
+        gc.read_design_state_rows = fake_rows
+        try:
+            ok, detail, _ = gc.check_state_colors()
+        finally:
+            gc.read_design_state_rows = original
+        self.assertFalse(ok)
+        self.assertIn("组件有设计表无", detail)
+
+    def test_extra_row_is_reported(self):
+        """表里多一行（组件里没这条）→ 必须报出来（方向是「设计表有组件无」）。"""
+        original = gc.read_chip_scopes
+
+        def fake_scopes():
+            return {('order', 'COMPLETED'): 'success'}, ""
+
+        gc.read_chip_scopes = fake_scopes
+        try:
+            ok, detail, _ = gc.check_state_colors()
+        finally:
+            gc.read_chip_scopes = original
+        self.assertFalse(ok)
+        self.assertIn("设计表有组件无", detail)
+
+    def test_unreadable_source_returns_failure_not_pass(self):
+        """读不到源文件时必须 FAIL —— 不能把「查不了」当成「没问题」。"""
+        original = gc.read_chip_scopes
+
+        def fake_scopes():
+            return {}, "找不到文件"
+
+        gc.read_chip_scopes = fake_scopes
+        try:
+            ok, detail, _ = gc.check_state_colors()
+        finally:
+            gc.read_chip_scopes = original
+        self.assertFalse(ok)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

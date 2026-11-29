@@ -127,10 +127,21 @@ const SCOPES = {
     SETTLED: { tone: 'success', text: '已结算' }
   },
   // 履约风险 / 运营关注（§2.3「待核对 / 警示」）
+  //
+  // ⚠️ 键名必须与后端 `FulfillmentRisk` 枚举**逐字一致**：
+  //   NORMAL / WARNING / URGENT / MANUAL_REQUIRED
+  //   （backend/.../constant/FulfillmentRisk.java）
+  //   本分支初版写的是 NORMAL / WATCH / MANUAL_REQUIRED —— WATCH 在后端**不存在**，
+  //   URGENT 反而漏了：后端真发 URGENT 时会落到兜底分支（中性 + 裸枚举名），
+  //   恰好在最该报警的那一档不报警。
+  //   URGENT 与 MANUAL_REQUIRED 同为 danger（chip 只有六档 tone，装不下四级风险），
+  //   两档靠**文案**区分 —— 风险等级文案一律由后端下发（fulfillmentRiskLabel），
+  //   这里的 text 只是后端没给时的兜底。
   fulfillment: {
-    NORMAL: { tone: 'success', text: '正常' },
-    WATCH: { tone: 'warning', text: '需关注' },
-    MANUAL_REQUIRED: { tone: 'danger', text: '需人工介入' }
+    NORMAL: { tone: 'success', text: '正常等待' },
+    WARNING: { tone: 'warning', text: '等待时间较长' },
+    URGENT: { tone: 'danger', text: '履约风险较高' },
+    MANUAL_REQUIRED: { tone: 'danger', text: '需要人工介入' }
   }
 }
 

@@ -78,7 +78,7 @@
   > 理由：百度 JSAPI 不支持本地打包，必须从 `api.map.baidu.com` 动态加载，官方 loader 已把
   > 「脚本单次注入 / 超时 / 命名空间版本差异」三件事做成 Promise 语义。
   > **该例外仅限这一个包**；回退方案已写在 ADR-0022 D6（换成自注入 `<script>` 只需改 `utils/baiduMap.js` 三行）。
-- **提交前跑该跑的检查**。仓库已有 CI（`.github/workflows/ci.yml`，push / PR 到 `main` 时触发），覆盖后端 `mvn verify`、前端 `lint:check` + `vitest` + `build`、AI 助手服务 `pytest`、密钥体检、指标字典人读面↔机器面一致性、静态门禁（错误码双向一致 + 页面编号双向一致 + 文档三项校验 + 坏字符扫描）。**改后端就跑 `mvn -B verify`，改 `frontend/` 就跑 `pnpm run lint:check` 与 `pnpm run test`** —— 与 CI 同命令，自己先红总比推送后红好。新增检查项时同步改 workflow。
+- **提交前跑该跑的检查**。仓库已有 CI（`.github/workflows/ci.yml`，push / PR 到 `main` 时触发），覆盖后端 `mvn verify`、前端 `lint:check` + `vitest` + `build`、AI 助手服务 `pytest`、密钥体检、指标字典人读面↔机器面一致性、静态门禁（错误码双向一致 + 页面编号双向一致 + 角色集合三处一致 + 状态色表↔组件映射一致 + 文档三项校验 + 坏字符扫描）。**改后端就跑 `mvn -B verify`，改 `frontend/` 就跑 `pnpm run lint:check` 与 `pnpm run test`** —— 与 CI 同命令，自己先红总比推送后红好。新增检查项时同步改 workflow。
 - **改 `ai-service/` 就跑 `python -m pytest ai-service/tests -q`；改 FAQ 知识库（`ai-service/knowledge/faq.json`）就跑 `python tools/check_faq_anchors.py`。** 助手核心断言**不依赖 LLM 与网络**（没配模型时也要能跑绿）；CI 的 `ai-service` job 跑的是同一套测试（工作目录 `ai-service/`）。
 - **本地能复跑 CI 的静态门禁**：统一入口是 `python tools/ai_flow/gate_check.py`（**纯标准库，不需要装任何依赖**），
   CI 的 `secrets` / `metric-dict` / `faq` / `static-gates` 四个 job 调的就是它。分段跑用 `--only`：
@@ -90,8 +90,10 @@
   | `faq` | FAQ 锚点与合规词 | `python tools/check_faq_anchors.py` |
   | `error-codes` | `ResultCode` ↔ `docs/api/README.md` 错误码总表双向一致 | —（新增，早前靠人记） |
   | `page-codes` | `routes.js` 的 `meta.code` ↔ `docs/design/design.md` 页面表双向一致 | —（新增，早前从未检查过） |
+  | `role-codes` | 后端 `RoleConstants.ALL` ↔ 前端 `store/modules/user.js` 的 `ROLES` ↔ `utils/theme.js` 的 `KNOWN_ROLES` 三处一致 | —（新增，早前只靠注释约束） |
+  | `state-colors` | `docs/design/design.md` §2.2 状态色表 ↔ `NlStatusChip.vue` 的 `SCOPES` 映射逐行一致 | —（新增，早前从未检查过） |
   | `md` | 文档围栏成对 / 引用路径存在（`--all-md` 全量） | — |
-  | 不带参数 | 以上六项全跑 | — |
+  | 不带参数 | 以上八项全跑 | — |
 
   坏字符扫描不在上面：`python tools/scan_bad_chars.py`（U+FFFD + 混进来的韩文/假名/西里尔字母），
   **命中即 exit 1**；自测 `python -m unittest tools.test_scan_bad_chars`。

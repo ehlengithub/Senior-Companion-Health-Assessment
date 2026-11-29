@@ -150,27 +150,62 @@
 
 ### 2.2 状态色映射（**开发直接抄这张表**）
 
-| 业务状态 | 枚举 | 文字色 | 底色 |
-|---|---|---|---|
-| 待接单 | `PENDING` | `--nl-warning` | `--nl-warning-bg` |
-| 已接单 | `ACCEPTED` | `--nl-purple` | `--nl-purple-bg` |
-| 服务中 | `IN_SERVICE` | `--nl-info` | `--nl-info-bg` |
-| 已完成 | `COMPLETED` | `--nl-success` | `--nl-success-bg` |
-| 已评价 | `REVIEWED` | `--nl-text-2` | `--nl-neutral-chip` |
-| 已取消 | `CANCELLED` | `--nl-danger` | `--nl-danger-bg` |
-| 用药·待服 | `PENDING` | `--nl-text-2` | `--nl-neutral-chip` |
-| 用药·已服 | `TAKEN` | `--nl-success` | `--nl-success-bg` |
-| 用药·漏服 | `MISSED` | `--nl-danger` | `--nl-danger-bg` |
-| 资质·待审 | `PENDING` | `--nl-warning` | `--nl-warning-bg` |
-| 资质·通过 | `APPROVED` | `--nl-success` | `--nl-success-bg` |
-| 资质·驳回 | `REJECTED` | `--nl-danger` | `--nl-danger-bg` |
-| 投诉·待处理 | `PENDING` | `--nl-warning` | `--nl-warning-bg` |
-| 投诉·处理中 | `PROCESSING` | `--nl-info` | `--nl-info-bg` |
-| 投诉·已结案 | `CLOSED` | `--nl-success` | `--nl-success-bg` |
-| 用户·正常 | `ACTIVE` | `--nl-success` | `--nl-success-bg` |
-| 用户·封禁 | `BANNED` | `--nl-danger` | `--nl-danger-bg` |
+> ⚠️ **本表与 `frontend/src/components/NlStatusChip.vue` 的 SCOPES 映射同源**。
+> 两者不一致时以**组件里的表**为准（那是真正生效的），并回来改本表 ——
+> 抄错的后果是同一个「已完成」在订单 / 用药 / 消息三处不同色。
+> 表里的**令牌名**（`--nl-warning` 等）是 `--nl-state-*` 新令牌的别名，
+> 数值见 §2.1；`NlStatusChip` 实际用的是新令牌（`--nl-state-*`），
+> 两者指向同一组颜色，见 `frontend/src/styles/variables.scss`。
+
+| 业务状态 | scope | 枚举 | 文字色 | 底色 |
+|---|---|---|---|---|
+| 待接单 | `order` | `PENDING` | `--nl-state-pending` | `--nl-state-pending-bg` |
+| 已接单 | `order` | `ACCEPTED` | `--nl-state-active` | `--nl-state-active-bg` |
+| 服务中 | `order` | `IN_SERVICE` | `--nl-state-active` | `--nl-state-active-bg` |
+| 已完成 | `order` | `COMPLETED` | `--nl-state-done` | `--nl-state-done-bg` |
+| 已评价 | `order` | `REVIEWED` | `--nl-state-done` | `--nl-state-done-bg` |
+| 已取消 | `order` | `CANCELLED` | `--nl-state-danger` | `--nl-state-danger-bg` |
+| 用药·待服 | `task` | `PENDING` | `--nl-state-pending` | `--nl-state-pending-bg` |
+| 用药·已服 | `task` | `TAKEN` | `--nl-state-done` | `--nl-state-done-bg` |
+| 用药·漏服 | `task` | `MISSED` | `--nl-state-danger` | `--nl-state-danger-bg` |
+| 资质·待审 | `audit` | `PENDING` | `--nl-state-warn` | `--nl-state-warn-bg` |
+| 资质·通过 | `audit` | `APPROVED` | `--nl-state-done` | `--nl-state-done-bg` |
+| 资质·驳回 | `audit` | `REJECTED` | `--nl-state-danger` | `--nl-state-danger-bg` |
+| 投诉·待处理 | `complaint` | `PENDING` | `--nl-state-warn` | `--nl-state-warn-bg` |
+| 投诉·处理中 | `complaint` | `PROCESSING` | `--nl-state-active` | `--nl-state-active-bg` |
+| 投诉·已结案 | `complaint` | `RESOLVED` | `--nl-state-done` | `--nl-state-done-bg` |
+| 投诉·已驳回 | `complaint` | `REJECTED` | `--nl-state-danger` | `--nl-state-danger-bg` |
+| 反馈·待处理 | `feedback` | `PENDING` | `--nl-state-warn` | `--nl-state-warn-bg` |
+| 反馈·处理中 | `feedback` | `PROCESSING` | `--nl-state-active` | `--nl-state-active-bg` |
+| 反馈·已采纳 | `feedback` | `RESOLVED` | `--nl-state-done` | `--nl-state-done-bg` |
+| 反馈·未采纳 | `feedback` | `REJECTED` | `--nl-state-pending` | `--nl-state-pending-bg` |
+| 用药计划·进行中 | `plan` | `ACTIVE` | `--nl-state-done` | `--nl-state-done-bg` |
+| 用药计划·已停用 | `plan` | `DISABLED` | `--nl-state-pending` | `--nl-state-pending-bg` |
+| 绑定·已绑定 | `bind` | `BOUND` | `--nl-state-done` | `--nl-state-done-bg` |
+| 绑定·未绑定 | `bind` | `UNBOUND` | `--nl-state-warn` | `--nl-state-warn-bg` |
+| 用户·正常 | `user` | `NORMAL` | `--nl-state-done` | `--nl-state-done-bg` |
+| 用户·封禁 | `user` | `DISABLED` | `--nl-state-danger` | `--nl-state-danger-bg` |
+| 结算·未结算 | `payment` | `UNPAID` | `--nl-state-warn` | `--nl-state-warn-bg` |
+| 结算·已结算 | `payment` | `SETTLED` | `--nl-state-done` | `--nl-state-done-bg` |
+| 履约·正常 | `fulfillment` | `NORMAL` | `--nl-state-done` | `--nl-state-done-bg` |
+| 履约·等待较久 | `fulfillment` | `WARNING` | `--nl-state-warn` | `--nl-state-warn-bg` |
+| 履约·风险较高 | `fulfillment` | `URGENT` | `--nl-state-danger` | `--nl-state-danger-bg` |
+| 履约·需人工介入 | `fulfillment` | `MANUAL_REQUIRED` | `--nl-state-danger` | `--nl-state-danger-bg` |
 
 > **中国股市配色规则不适用于本项目**；本项目语义色遵循「绿=正常完成、橙=待办、红=异常」，与医疗系统惯例一致。
+>
+> ⚠️ **枚举名以代码为准**（改代码时对着 `NlStatusChip.vue` 的 SCOPES 核）：
+> 投诉终态是 `RESOLVED` 不是 `CLOSED`；用户状态是 `NORMAL` / `DISABLED`
+> 不是 `ACTIVE` / `BANNED`；结算终态是 `SETTLED` 不是 `PAID`。
+> 履约风险四档（NORMAL / WARNING / URGENT / MANUAL_REQUIRED）与后端
+> `FulfillmentRisk` 枚举逐字对应。
+>
+> ⚠️ **`neutral` 档用的是 `--nl-state-pending` 而非 `--nl-state-neutral`** ——
+> 「待处理」在 chip 上的语义是「等下一步动作」，与 `--nl-state-neutral`
+> （中性提示 / 助手兜底）不是一回事。改的时候别把两个令牌混用。
+>
+> ✅ **本表由 `python tools/ai_flow/gate_check.py --only state-colors` 机械校验**
+> （逐行比对组件 SCOPES 的 scope / 枚举 / 颜色令牌）—— 改了组件忘了改表会被门禁拦下。
 
 ### 2.3 间距与圆角
 

@@ -63,6 +63,10 @@ RESULT_CODE_JAVA = "backend/src/main/java/org/company/nianglin/common/ResultCode
 API_README = "docs/api/README.md"
 ROUTES_JS = "frontend/src/router/routes.js"
 DESIGN_MD = "docs/design/design.md"
+ROLE_CONSTANTS_JAVA = "backend/src/main/java/org/company/nianglin/constant/RoleConstants.java"
+USER_STORE_JS = "frontend/src/store/modules/user.js"
+THEME_JS = "frontend/src/utils/theme.js"
+STATUS_CHIP_VUE = "frontend/src/components/NlStatusChip.vue"
 
 PATH_PREFIXES = (
     "docs/",
@@ -493,8 +497,234 @@ def _code_sort_key(code):
 
 
 # --------------------------------------------------------------------------
+# 门禁 6：角色集合三处一致（后端 RoleConstants ↔ 前端 store ↔ 前端 theme.js）
+# --------------------------------------------------------------------------
+#
+# 为什么值得做一道门禁：
+#
+# 角色是**跨语言契约**。后端 RoleConstants 加一个角色，前端要改三处：
+#   · store/modules/user.js 的 ROLES（登录后拿到的 role 字符串）
+#   · utils/theme.js 的 KNOWN_ROLES（决定 <html data-role> 写不写，四端主色由此切换）
+#   · styles/index.scss 的 html[data-role='X'] 规则（真正改颜色）
+# 三处都靠注释写着「与后端保持一致」—— 但注释不会报错。
+#
+# 后端加了角色而前端没跟上时，那个角色**静默用错主色**（落回 :root 的家属端蓝），
+# 且没有任何报错、任何测试失败。这类漂移正是错误码 / 页面编号两道门禁当初要治的病。
+#
+# 本门禁只比**角色集合**（不含文案、不含顺序）—— 文案口径允许不同。
 
-GATE_IDS = ("secrets", "metric-dict", "faq", "error-codes", "page-codes", "md")
+JAVA_ALL_RE = re.compile(r"String\[\]\s*ALL\s*=\s*\{([^}]*)\}")
+
+
+def read_backend_roles():
+    """后端 RoleConstants.ALL 的角色集合。"""
+    path = ROOT / ROLE_CONSTANTS_JAVA
+    if not path.is_file():
+        return set(), "找不到 " + ROLE_CONSTANTS_JAVA
+    text = path.read_text(encoding="utf-8")
+    m = JAVA_ALL_RE.search(text)
+    if not m:
+        return set(), "在 " + ROLE_CONSTANTS_JAVA + " 里找不到 ALL = {...} 声明"
+    roles = {s.strip() for s in m.group(1).split(",") if s.strip()}
+    return roles, ""
+
+
+def read_store_roles():
+    """前端 store/modules/user.js 的 ROLES 键集合。"""
+    path = ROOT / USER_STORE_JS
+    if not path.is_file():
+        return set(), "找不到 " + USER_STORE_JS
+    text = path.read_text(encoding="utf-8")
+    m = re.search(r"export const ROLES\s*=\s*\{([^}]*)\}", text)
+    if not m:
+        return set(), "在 " + USER_STORE_JS + " 里找不到 ROLES 声明"
+    roles = set(re.findall(r"(\w+)\s*:", m.group(1)))
+    return roles, ""
+
+
+def read_theme_roles():
+    """前端 utils/theme.js 的 KNOWN_ROLES 集合。"""
+    path = ROOT / THEME_JS
+    if not path.is_file():
+        return set(), "找不到 " + THEME_JS
+    text = path.read_text(encoding="utf-8")
+    m = re.search(r"KNOWN_ROLES\s*=\s*\[([^\]]*)\]", text)
+    if not m:
+        return set(), "在 " + THEME_JS + " 里找不到 KNOWN_ROLES 声明"
+    roles = {s.strip().strip("'\"") for s in m.group(1).split(",") if s.strip()}
+    return roles, ""
+
+
+def check_role_codes():
+    """三处角色集合必须一致：后端 RoleConstants.ALL / 前端 store ROLES / 前端 theme.js KNOWN_ROLES。"""
+    sources = (
+        ("后端 RoleConstants.ALL", read_backend_roles()),
+        ("前端 store ROLES", read_store_roles()),
+        ("前端 theme.js KNOWN_ROLES", read_theme_roles()),
+    )
+    sets = {}
+    for label, (roles, err) in sources:
+        if err:
+            return False, err, []
+        sets[label] = roles
+
+    backend = sets["后端 RoleConstants.ALL"]
+    detail = "三处角色集合（后端 / store / theme.js）"
+    if not backend:
+        return False, detail + "：后端角色集合为空 —— 解析失败？", []
+
+    diffs = []
+    for label, roles in sets.items():
+        if label == "后端 RoleConstants.ALL":
+            continue
+        only_backend = sorted(backend - roles)
+        only_this = sorted(roles - backend)
+        if only_backend or only_this:
+            parts = []
+            if only_backend:
+                parts.append("后端有此处无：" + ",".join(only_backend))
+            if only_this:
+                parts.append("此处有后端无：" + ",".join(only_this))
+            diffs.append(label + "（" + "；".join(parts) + "）")
+
+    if diffs:
+        return False, detail + "不一致：" + "；".join(diffs), diffs
+    return True, detail + "一致（" + ",".join(sorted(backend)) + "）", []
+
+
+# --------------------------------------------------------------------------
+# 门禁 7：状态色表 ↔ NlStatusChip 映射一致（design.md §2.2 ↔ 组件 SCOPES）
+# --------------------------------------------------------------------------
+#
+# 为什么值得做：
+#
+# design.md §2.2 写着「**开发直接抄这张表**」—— 它是给后续开发照抄的。
+# 照抄的前提是它与真正生效的代码一致，而真正生效的是
+# `frontend/src/components/NlStatusChip.vue` 的 SCOPES 映射。
+#
+# 两者不一致时，后果是**同一个「已完成」在订单 / 用药 / 消息三处不同色**
+# —— 正是《设计定位》§2.3 要求「三处一致靠令牌保证」要治的病。
+# 而且这个漂移方向特别隐蔽：改组件的人不会想到要回头改设计稿，
+# 照设计稿写新页面的人又会照着一张**过期的**表写。
+#
+# 门禁做法：逐行比对（scope / 枚举 / 文字色令牌 / 底色令牌）。
+# 组件里 tone → CSS 令牌的对应关系**从组件自己的 CSS 块里读**，
+# 不在本脚本里再抄一份 —— 抄两份必然漂移（与 workflow 里同一纪律）。
+
+#: tone → 文字色/底色令牌。从 NlStatusChip.vue 的 `&--{tone}` 规则里解析出来。
+CHIP_TONE_VAR_RE = re.compile(
+    r"&--(?P<tone>[a-z]+)\s*\{\s*color:\s*var\((?P<fg>--[\w-]+)\);\s*"
+    r"background:\s*var\((?P<bg>--[\w-]+)\);"
+)
+
+#: 组件里 `scope: {` / `STATUS: { tone: 'x', ... }` 的解析
+CHIP_SCOPE_RE = re.compile(r"(\w+):\s*\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}")
+CHIP_ENTRY_RE = re.compile(r"(\w+):\s*\{\s*tone:\s*'([a-z]+)'")
+
+
+def read_chip_tone_vars():
+    """从 NlStatusChip.vue 的 CSS 读出 tone → (文字色令牌, 底色令牌)。"""
+    path = ROOT / STATUS_CHIP_VUE
+    if not path.is_file():
+        return {}, "找不到 " + STATUS_CHIP_VUE
+    text = path.read_text(encoding="utf-8")
+    out = {}
+    for m in CHIP_TONE_VAR_RE.finditer(text):
+        out[m.group("tone")] = (m.group("fg"), m.group("bg"))
+    if not out:
+        return {}, "在 " + STATUS_CHIP_VUE + " 里没解析出任何 tone 的颜色规则"
+    return out, ""
+
+
+def read_chip_scopes():
+    """从 NlStatusChip.vue 的 SCOPES 读出 (scope, status) → tone。"""
+    path = ROOT / STATUS_CHIP_VUE
+    if not path.is_file():
+        return {}, "找不到 " + STATUS_CHIP_VUE
+    text = path.read_text(encoding="utf-8")
+    if "const SCOPES = {" not in text:
+        return {}, "在 " + STATUS_CHIP_VUE + " 里找不到 SCOPES 声明"
+    block = text.split("const SCOPES = {", 1)[1].split("\n}", 1)[0]
+    out = {}
+    for sm in CHIP_SCOPE_RE.finditer(block):
+        scope = sm.group(1)
+        for em in CHIP_ENTRY_RE.finditer(sm.group(2)):
+            out[(scope, em.group(1))] = em.group(2)
+    if not out:
+        return {}, "在 " + STATUS_CHIP_VUE + " 里没解析出 SCOPES 映射"
+    return out, ""
+
+
+#: design.md §2.2 表格行：| 业务状态 | scope | 枚举 | 文字色 | 底色 |
+#:
+#: ⚠️ **逐行匹配，不用 finditer 扫整段** —— 正则里的 \s 会贪婪吃掉换行，
+#:    跨行匹配会在真实表格上直接失效（实测：finditer 0 个、逐行 25 个）。
+DESIGN_STATE_ROW_RE = re.compile(
+    r"^\|\s*[^|]+?\s*\|\s*`(?P<scope>\w+)`\s*\|\s*`(?P<status>\w+)`\s*\|"
+    r"\s*`(?P<fg>--[\w-]+)`\s*\|\s*`(?P<bg>--[\w-]+)`\s*\|"
+)
+
+
+def read_design_state_rows():
+    """从 design.md §2.2 读出 (scope, status) → (文字色令牌, 底色令牌)。"""
+    path = ROOT / DESIGN_MD
+    if not path.is_file():
+        return {}, "找不到 " + DESIGN_MD
+    text = path.read_text(encoding="utf-8")
+    if "### 2.2" not in text:
+        return {}, "在 " + DESIGN_MD + " 里找不到 §2.2 章节"
+    sec = text.split("### 2.2", 1)[1].split("### 2.3", 1)[0]
+    out = {}
+    for line in sec.splitlines():
+        m = DESIGN_STATE_ROW_RE.match(line)
+        if m:
+            out[(m.group("scope"), m.group("status"))] = (m.group("fg"), m.group("bg"))
+    if not out:
+        return {}, "在 " + DESIGN_MD + " §2.2 里没解析出状态色表行"
+    return out, ""
+
+
+def check_state_colors():
+    """design.md §2.2 状态色表 ↔ NlStatusChip 的 SCOPES 映射必须逐行一致。"""
+    tone_vars, err = read_chip_tone_vars()
+    if err:
+        return False, err, []
+    scopes, err = read_chip_scopes()
+    if err:
+        return False, err, []
+    rows, err = read_design_state_rows()
+    if err:
+        return False, err, []
+
+    diffs = []
+    # 1) 表里有、组件里没有的（scope, status）
+    for key in sorted(set(rows) - set(scopes)):
+        diffs.append("设计表有组件无：%s/%s" % key)
+    # 2) 组件里有、表里没有的
+    for key in sorted(set(scopes) - set(rows)):
+        diffs.append("组件有设计表无：%s/%s" % key)
+    # 3) 两边都有、颜色令牌不同
+    for key in sorted(set(rows) & set(scopes)):
+        tone = scopes[key]
+        if tone not in tone_vars:
+            diffs.append("组件 tone 无对应颜色规则：%s/%s（tone=%s）" % (key[0], key[1], tone))
+            continue
+        fg, bg = tone_vars[tone]
+        dfg, dbg = rows[key]
+        if (dfg, dbg) != (fg, bg):
+            diffs.append("颜色不一致：%s/%s 组件=%s/%s 表=%s/%s"
+                         % (key[0], key[1], fg, bg, dfg, dbg))
+
+    detail = "状态色表 %d 行 ↔ NlStatusChip 映射 %d 条" % (len(rows), len(scopes))
+    if diffs:
+        return False, detail + " 不一致：" + "；".join(diffs), diffs
+    return True, detail + "，逐行一致", []
+
+
+# --------------------------------------------------------------------------
+
+GATE_IDS = ("secrets", "metric-dict", "faq", "error-codes", "page-codes", "role-codes",
+            "state-colors", "md")
 
 
 def main(argv=None):
@@ -544,6 +774,12 @@ def main(argv=None):
     if enabled("page-codes"):
         ok, detail, _ = check_page_codes()
         add("页面编号双向一致", ok, detail)
+    if enabled("role-codes"):
+        ok, detail, _ = check_role_codes()
+        add("角色集合三处一致", ok, detail)
+    if enabled("state-colors"):
+        ok, detail, _ = check_state_colors()
+        add("状态色表 ↔ 组件映射一致", ok, detail)
     if enabled("md"):
         ok, detail, _ = check_markdown(args.base, args.all_md)
         add("Markdown 三项校验", ok, detail)

@@ -145,7 +145,7 @@ python tools/ai_flow/handoff.py latest
 |---|---|
 | `python tools/ai_flow/impact_map.py` | 改动影响面 → 文档同步对账表（契约级） |
 | `python tools/ai_flow/impact_map.py --base 'A~1..A'` | 审计单个历史提交 |
-| `python tools/ai_flow/gate_check.py` | 静态门禁统一入口（5 项） |
+| `python tools/ai_flow/gate_check.py` | 静态门禁统一入口（8 项） |
 | `python tools/ai_flow/handoff.py new / latest / list` | 跨环节交接卡 |
 
 工具细节见 [tools/ai_flow/README.md](../../tools/ai_flow/README.md)。

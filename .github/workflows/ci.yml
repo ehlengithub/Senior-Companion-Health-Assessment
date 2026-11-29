@@ -354,6 +354,23 @@ jobs:
       - name: 页面编号双向一致（routes.js ↔ design.md）
         run: python3 tools/ai_flow/gate_check.py --only page-codes
 
+      # 角色集合三处一致（后端 RoleConstants.ALL ↔ 前端 store ROLES ↔ 前端 theme.js KNOWN_ROLES）。
+      # 为什么值得一门禁：角色是**跨语言契约**。后端加一个角色，前端要改 store 的 ROLES、
+      # theme.js 的 KNOWN_ROLES、styles/index.scss 的 html[data-role='X'] 规则三处，
+      # 而三处之间只靠注释写着「与后端保持一致」—— 注释不会报错。
+      # 漏改的后果是那个角色**静默用错主色**（落回 :root 的家属端蓝），
+      # 不报错、不红任何测试 —— 与错误码 / 页面编号两道门禁当初要治的病同构。
+      - name: 角色集合三处一致（后端 RoleConstants ↔ 前端 store / theme.js）
+        run: python3 tools/ai_flow/gate_check.py --only role-codes
+
+      # 状态色表 ↔ 组件映射一致（design.md §2.2 ↔ NlStatusChip 的 SCOPES）。
+      # 为什么值得一门禁：design.md §2.2 写着「**开发直接抄这张表**」——
+      # 照抄的前提是它与真正生效的代码一致，而真正生效的是组件里的 SCOPES。
+      # 漂了的后果是同一个「已完成」在订单 / 用药 / 消息三处不同色，
+      # 而改组件的人不会想到回头改设计稿，照设计稿写新页面的人又会照着一张过期表写。
+      - name: 状态色表 ↔ 组件映射一致（design.md ↔ NlStatusChip）
+        run: python3 tools/ai_flow/gate_check.py --only state-colors
+
       # 全量扫描：不需要 BASE ref，也就不需要 fetch-depth: 0
       # 与上面那套「三种来源逐级兜底」的逻辑一并删除 —— 那段兜底本身
       # 就容易静默走 `exit 0`，表现是「门禁看着绿其实什么都没验」。
