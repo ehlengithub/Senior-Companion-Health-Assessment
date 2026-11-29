@@ -17,7 +17,8 @@
  *                         整体替换为 NlMobileOnlyNotice（ADR-0008）
  *
  * 路由结构：
- *   /login /register /forget                    公开（M2）
+ *   /login /register /forget /legal/*          公开（M2；legal 对游客开放，
+ *                                              产品主页 footer 直链，见 LANDING_PAGE）
  *   /                                          MobileLayout（4 角色共用；宽屏由
  *                                              view 内 isMobile 分支切到 NlDesktopShell，
  *                                              见 ADR-0007 的"形态与角色正交"）
@@ -25,6 +26,8 @@
  *   /admin                                     AdminLayout（桌面端）
  *     /dashboard /companion-audit ...          后台管理
  *   /error/403 /error/404                      错误页
+ *   /landing/index.html                        产品主页（public/ 静态页，不在路由表；
+ *                                              未登录访问 / 由守卫整页跳出）
  */
 
 const MobileLayout = () => import('@/layouts/MobileLayout.vue')
@@ -452,24 +455,26 @@ export const routes = [
         }
       },
 
-      // ---------- 静态说明页（由“我的”页进入） ----------
+      // ---------- 静态说明页（由“我的”页进入；对游客公开） ----------
       // 服务协议 / 隐私政策面向业务角色，与 AGENTS.md 0.1 红线一致：
       //   0.1.1 不做诊断、不开药方  → privacy 页面已加免责声明
       //   0.1.3 一期不做在线支付 → service 页面明确"线上记账 + 线下结算"
       // 管理员不通过此路径查看，后台有自己的合规页脚。
+      // meta.public：产品主页（landing）footer 直接链到这里，注册前应能读到协议，
+      // 故游客可看；不设 roles / mobileOnly，桌面端同样渲染正文（阅读页天然自适应）。
       {
         path: 'legal/service',
         name: 'ServiceAgreement',
         component: () => import('@/views/legal/index.vue'),
         props: { type: 'service' },
-        meta: { title: '服务协议', roles: ['ELDER', 'FAMILY', 'COMPANION'], module: 'M2', mobileOnly: true, code: 'M-23' }
+        meta: { title: '服务协议', public: true, module: 'M2', code: 'M-23' }
       },
       {
         path: 'legal/privacy',
         name: 'PrivacyPolicy',
         component: () => import('@/views/legal/index.vue'),
         props: { type: 'privacy' },
-        meta: { title: '隐私政策', roles: ['ELDER', 'FAMILY', 'COMPANION'], module: 'M2', mobileOnly: true, code: 'M-24' }
+        meta: { title: '隐私政策', public: true, module: 'M2', code: 'M-24' }
       }
     ]
   },

@@ -811,9 +811,10 @@ ms-playwright 缓存里的 ffmpeg 二进制，缺失时**所有用例在 `newPag
 
 - `e2e/fixtures/`：`auth.setup.js`（7 账号真实 UI 登录 → `storageState`）、`login.js`、`captcha.js`（Redis 取验证码明文）。
 - `e2e/helpers/`：`constants.js`（路由 / 种子 id / 阈值）、`api.js`（接口层直连）、`pageAudit.js`（**落地路径**断言 + console/接口收集）、`storage.js`（**与存储位置无关**地读登录态 —— 令牌可能在 `localStorage`（勾选「7 天内自动登录」，默认）或 `sessionStorage`（不勾选），只读一个会把「登录成功」误判成「登录失败」）。
-- `e2e/specs/`：`01`…`23` 按模块分文件（`12-admin-responsive` / `13-client-mobile`
+- `e2e/specs/`：`01`…`26` 按模块分文件（`12-admin-responsive` / `13-client-mobile`
   为响应式与移动形态补充；`14`–`21` 为聊天 / 履约 / 老人健康 / 陪诊工作台 / 匹配 / 运营 / 数据闭环 / 智能助手；
-  `22-ux-interaction` 为交互流程回归护栏；`23-map` 为实时位置地图，见下）。
+  `22-ux-interaction` 为交互流程回归护栏；`23-map` 为实时位置地图，见下；
+  `26-landing` 为产品主页融合（游客根路径跳转 / 导航登录入口 / footer 法律直链，全游客上下文）。
   - `22-ux-interaction.spec.js` 覆盖：订单详情换单后数据刷新、换单后评价目标、下单换选就诊人、老人端三态、连点防重、越权 403、陪诊员入口、管理端姓名脱敏、重置密码文案与响应面。
   - `23-map.spec.js`（ADR-0022）覆盖：家属端「实时位置」卡的**降级路径**（无 AK →「未配置地图 AK」、
     加载失败 →「地图暂不可用」）、距离/更新时间文案、`PENDING` 订单不渲染、陪诊员端共享开关、

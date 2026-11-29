@@ -125,6 +125,8 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8081
 
 - Flyway 随后端启动自动迁移；**迁移脚本只增不改**（`V*__*.sql` 一经发布冻结）。
 - 前端 `dist/` 由任意静态服务器托管（nginx / IIS），需把 `/api`、`/ws` 反代到 8080。
+  > 产品主页随构建落在 `dist/landing/index.html`（源在 `frontend/public/landing/`）：托管 dist 即同域成立，
+  > 未登录访问 `/` 由前端路由守卫整页跳到该静态页，nginx 无需为它加任何配置。
   > ⚠️ 本课程环境**未实跑** Linux + nginx 形态（验收报告 §11 如实标注为未验证项）。
 - 运行账号建议非 root；防火墙只放行 80 / 443，**8080/8081 不对公网开放**（助手尤其只能本机访问）。
 

@@ -119,6 +119,7 @@ isEmpty = !loading && !error && 数据为空
 | 1.7 | 刷新页面会丢半成品流程吗 | 草稿类流程要明确提示「刷新后已清空」（草稿只存内存是**刻意的**隐私取舍，见 `store/modules/orderDraft.js`） |
 | 1.8 | 多步流程中途离开会静默丢选择吗 | 未完成时离开要二次确认；草稿只存内存 → 离开要 `reset` |
 | 1.9 | 页面自己定了「跳到哪」的常量吗 | 角色主页只有 `router/index.js` 的 `ROLE_HOME` 一份，别处不许抄 |
+| 1.10 | 守卫/页面要跳到**路由表之外**的地址了吗 | `public/` 静态页（如产品主页 `LANDING_PAGE`）**不在路由表里**：`next({ path })` 会被 `/:pathMatch` 兜底路由拦去 404，必须 `window.location.assign(...)` + `next(false)` 整页跳出（见 `router/index.js` 根路径分支） |
 
 ---
 

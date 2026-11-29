@@ -52,8 +52,16 @@ API_KEY = re.compile(
 PASSWORD_WHITELIST = re.compile(
     r"CHANGE_ME|your-|your_|占位|示例|dummy|example|\$\{|os\.environ|getenv|__tests__|/test/|GenSeedSecrets")
 # ③ 的白名单
+# ⚠️ `commons.wikimedia.org`：taste-skill 照片包 `frontend/public/landing/assets/photos/photos.json`
+#    逐张登记图片来源页（`.../wiki/File:xxx_(<文件ID>).jpg`）。Wikimedia 文件 ID 是
+#    任意位数字、常为 1 开头的 11 位，天然撞上 1[3-9]xxxxxxxxx 的手机号形态 ——
+#    CI 在 landing 入库后因此连红。只豁免「本行含 Wikimedia 域名」的行：
+#    真实手机号不可能恰好写在这种图片来源行里。
+# ⚠️ `3.1415926`：圆周率常量（landing 的 WebGL effect 里 `FX_PI = 3.14159265359`），
+#    小数部分同样形似手机号。前缀唯一，不会误豁免真实手机号。
 PHONE_WHITELIST = re.compile(
-    r"1380000|138001|137001|138123|139001|139111|138999|139000|135000|xxxx")
+    r"1380000|138001|137001|138123|139001|139111|138999|139000|135000|xxxx"
+    r"|commons\.wikimedia\.org|3\.1415926")
 # ④ 的白名单
 ID_WHITELIST = re.compile(r"11010119|46010119|4601011948|46[0-9]{4}(?:19|20)[0-9]{2}")
 # ⑤ 的白名单

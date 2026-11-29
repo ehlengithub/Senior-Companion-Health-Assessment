@@ -52,6 +52,11 @@ export const ROUTES = {
   login: '/login',
   register: '/register',
   forget: '/forget',
+  /** 产品主页（landing，public/ 静态页、不在路由表）；游客访问 / 由守卫整页跳到这里 */
+  landing: '/landing/index.html',
+  /** 服务协议 / 隐私政策（meta.public：landing footer 直链，游客可读） */
+  legalService: '/legal/service',
+  legalPrivacy: '/legal/privacy',
   profile: '/profile',
   elderHome: '/elder/home',
   elderMedication: '/elder/medication',
