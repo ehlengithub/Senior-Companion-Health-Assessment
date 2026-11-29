@@ -330,6 +330,14 @@ onBeforeUnmount(() => {
 
   &__menu {
     flex: 1;
+    /* 15 个菜单项 × 56px = 840px，超过 800px 视口下「100vh − 64px logo」的
+       剩余空间（736px）。flex 子项默认 min-height:auto 会被内容顶开 ——
+       溢出部分被 aside 的 overflow:hidden 裁掉且无法滚动（实测
+       scrollHeight 840 = clientHeight 840，底部菜单项永久不可达）。
+       min-height:0 让它缩回剩余空间，滚动收进菜单自身：logo 恒在顶部，
+       滚动条只出现在菜单区，不影响右侧内容区的独立滚动。 */
+    min-height: 0;
+    overflow-y: auto;
     border-right: none;
 
     :deep(.el-menu-item.is-active) {
@@ -338,9 +346,25 @@ onBeforeUnmount(() => {
     }
   }
 
-  /* 待办角标贴在标题右上角（el-badge 默认绝对定位），右侧留一点空隙 */
+  /*
+   * 待办角标：跟随菜单行的行内计数胶囊，贴行右缘。
+   * 此前用 el-badge 默认的「悬浮点」定位 —— 它按内容右上角外浮一半设计
+   * （transform: translateY(-50%)），钉在 56px 高的菜单行上实测圆点悬在
+   * 行顶 -9px，看起来脱离菜单项。折叠态 EP 不渲染 #title 插槽
+   * （换成 tooltip 触发器），所以这里怎么改都不影响收起侧栏。
+   */
   &__menu-badge {
-    margin-right: 12px;
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-width: 0;
+
+    :deep(.el-badge__content) {
+      position: static;
+      transform: none;
+      margin-left: var(--nl-space-2);
+    }
   }
 
   &__header {
