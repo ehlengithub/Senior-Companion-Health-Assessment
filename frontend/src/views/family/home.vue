@@ -150,6 +150,62 @@ const quickEntries = [
 ]
 
 /**
+ * 移动端小入口（《设计定位》v1.0 §5.3 / §9-3「入口分层」）。
+ *
+ * 规范把首页入口分成两层：
+ *   · 大入口卡（高 96，图标 + 标题 + 一行副信息）：只放最高频的
+ *     **预约挂号 / 用药计划** —— 见模板 .entry-lg，复用 quickEntries 里的同名项；
+ *   · 小入口（2×2 宫格，图标 32 + 标签）：其余四项。
+ *
+ * §4 还要求「同一页面内图标底板只用主色浅底，不再混用多种色块」，
+ * 所以小入口一律不带 tone（NlIconBox 默认 primary），颜色只留给状态。
+ *
+ * 桌面端仍用完整的 quickEntries（6 项一行铺满），不受影响。
+ */
+const SMALL_ENTRY_KEYS = ['chat', 'track', 'health', 'assistant']
+const smallEntries = computed(() =>
+  SMALL_ENTRY_KEYS.map((k) => quickEntries.find((q) => q.key === k)).filter(Boolean)
+)
+
+/** 预约挂号 / 用药计划 两项大卡的配置（副信息在模板里按实时数据填） */
+const bigEntries = computed(() =>
+  quickEntries.filter((q) => q.key === 'order' || q.key === 'med')
+)
+
+/** 从 "2026-11-29 08:00:00" 这类串里取 HH:mm；取不到就原样返回 */
+function hhmm(value) {
+  if (!value) return ''
+  const m = String(value).match(/(\d{1,2}):(\d{2})/)
+  return m ? `${m[1].padStart(2, '0')}:${m[2]}` : String(value)
+}
+
+/** §9-2 今日状态条：下一次服用时间 */
+const nextMedText = computed(() => {
+  const pending = tasks.value
+    .filter((t) => t.status === 'PENDING')
+    .sort((a, b) => String(a.planTime || '').localeCompare(String(b.planTime || '')))
+  if (pending.length) return hhmm(pending[0].planTime)
+  return tasks.value.length ? '今日已完成' : '今日无安排'
+})
+
+/** 待办订单 = 未终结的三种状态 */
+const todoOrders = computed(() =>
+  orders.value.filter((o) => ['PENDING', 'ACCEPTED', 'IN_SERVICE'].includes(o.status))
+)
+
+const todoOrderText = computed(() =>
+  todoOrders.value.length ? `${todoOrders.value.length} 单进行中` : '暂无待办'
+)
+
+/** 大卡「用药计划」的副信息 */
+const medSubText = computed(() => {
+  const pending = tasks.value.filter((t) => t.status === 'PENDING').length
+  if (pending) return `今天还有 ${pending} 次待服`
+  return tasks.value.length ? '今天已全部完成' : '还没有用药计划'
+})
+
+
+/**
  * M13 未读数（仅家属 / 陪诊员可写，故 ELDER 不订阅）。
  * 与站内信未读（unread）是两套数据：前者是订单聊天，后者是系统通知。
  */
@@ -267,16 +323,64 @@ v-for="(e, i) in elders" :key="e.id" role="button" tabindex="0"
       </ul>
     </section>
 
-    <!-- ==================== 快捷入口 ==================== -->
+    <!-- ==================== 今日状态条（§9-2） ==================== -->
+    <section v-if="currentElder" class="today-bar" aria-label="今日状态">
+      <button type="button" class="today-bar__item" @click="router.push('/family/medication')">
+        <span class="today-bar__icon"><el-icon size="18"><Med /></el-icon></span>
+        <span class="today-bar__body">
+          <span class="today-bar__label">下次服药</span>
+          <span class="today-bar__value is-num">{{ nextMedText }}</span>
+        </span>
+      </button>
+      <span class="today-bar__sep" aria-hidden="true" />
+      <button type="button" class="today-bar__item" @click="router.push('/family/order')">
+        <span class="today-bar__icon"><el-icon size="18"><Clock /></el-icon></span>
+        <span class="today-bar__body">
+          <span class="today-bar__label">待办订单</span>
+          <span class="today-bar__value is-num">{{ todoOrderText }}</span>
+        </span>
+      </button>
+    </section>
+
+    <!-- ==================== 入口分层（§5.3 / §9-3） ==================== -->
+    <section class="entry-lg" aria-label="高频入口">
+      <button
+        v-for="q in bigEntries"
+        :key="q.key"
+        type="button"
+        class="entry-lg__item"
+        @click="quickEnter(q)"
+      >
+        <NlIconBox :size="48">
+          <component :is="q.icon" />
+        </NlIconBox>
+        <span class="entry-lg__body">
+          <span class="entry-lg__title">{{ q.label }}</span>
+          <span class="entry-lg__sub">{{ q.key === 'med' ? medSubText : '3 步下单，替老人约陪诊' }}</span>
+        </span>
+        <span class="entry-lg__chev" aria-hidden="true">›</span>
+      </button>
+    </section>
+
+    <!-- ==================== 小入口 2×2（§5.3：图标底板统一主色浅底） ==================== -->
     <NlCard plain>
-      <ul role="list" class="quickgrid">
-        <li v-for="q in quickEntries" :key="q.key" role="button" tabindex="0" class="quickgrid__item" @keydown.enter.prevent="quickEnter(q)" @keydown.space.prevent="quickEnter(q)" @click="quickEnter(q)">
+      <ul role="list" class="entry-sm">
+        <li
+          v-for="q in smallEntries"
+          :key="q.key"
+          role="button"
+          tabindex="0"
+          class="entry-sm__item"
+          @keydown.enter.prevent="quickEnter(q)"
+          @keydown.space.prevent="quickEnter(q)"
+          @click="quickEnter(q)"
+        >
           <el-badge :value="chatUnread" :hidden="q.key !== 'chat' || chatUnread === 0" :max="99">
-            <NlIconBox :tone="q.tone" :size="48">
+            <NlIconBox :size="32">
               <component :is="q.icon" />
             </NlIconBox>
           </el-badge>
-          <div class="quickgrid__label">{{ q.label }}</div>
+          <div class="entry-sm__label">{{ q.label }}</div>
         </li>
       </ul>
     </NlCard>
@@ -732,9 +836,142 @@ v-for="(e, i) in elders" :key="e.id" role="button" tabindex="0"
   gap: var(--nl-space-2);
 }
 
-/* 4 个入口排 2×2：4 列在 390 宽屏上每格仅 ~83px，
-   老人模式下 4 字标签（18px）会顶到格边，2×2 触控区也更大。 */
-.quickgrid {
+/* --------------------------------------------------------------------------
+ * 今日状态条（《设计定位》v1.0 §9-2）
+ * 长辈卡片下一行：下一次服药时间 + 待办订单数，点击跳转详情。
+ * -------------------------------------------------------------------------- */
+.today-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: var(--nl-space-2);
+  align-items: center;
+  padding: 0 var(--nl-gutter);
+
+  &__item {
+    display: flex;
+    gap: var(--nl-space-2);
+    align-items: center;
+    /* §4：点击区最小 44 */
+    min-height: 44px;
+    padding: var(--nl-space-2) var(--nl-space-3);
+    text-align: left;
+    cursor: pointer;
+    background: var(--nl-bg-card);
+    border: 1px solid var(--nl-border);
+    border-radius: var(--nl-radius-btn);
+  }
+
+  &__icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    color: var(--nl-primary-text);
+    background: var(--nl-primary-light);
+    border-radius: var(--nl-radius-sm);
+  }
+
+  &__body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  &__label {
+    font-size: var(--nl-font-caption);
+    line-height: var(--nl-lh-caption);
+    color: var(--nl-text-3);
+  }
+
+  &__value {
+    font-size: var(--nl-font-body);
+    font-weight: 600;
+    line-height: var(--nl-lh-body);
+    color: var(--nl-text-1);
+  }
+
+  &__sep {
+    width: 1px;
+    height: 32px;
+    background: var(--nl-divider);
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * 入口分层（§5.3 / §9-3）
+ * 大入口卡：每行 1~2 个，高 96，图标 + 标题 + 一行副信息，只放最高频两项。
+ *
+ * 手机竖屏取「每行 1 个」：390 宽两列时每格仅 ~170px，减去 48 的图标后
+ * 文字区不到 90px —— 实测「预约挂号」会折成两行、副信息折成四行，
+ * 比规范里的「高 96 一行副信息」还难看。360~430 一律单列。
+ * -------------------------------------------------------------------------- */
+.entry-lg {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--nl-gap-item);
+  padding: 0 var(--nl-gutter);
+
+  /* 平板及以上（≥768 起就已切桌面模板，这里是兜底）允许并排 */
+  @media (min-width: 600px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  &__item {
+    display: flex;
+    gap: var(--nl-space-3);
+    align-items: center;
+    min-height: 96px;
+    padding: var(--nl-space-4);
+    text-align: left;
+    cursor: pointer;
+    background: var(--nl-bg-card);
+    border: 1px solid var(--nl-border);
+    border-radius: var(--nl-radius-card);
+    box-shadow: var(--nl-shadow-card);
+
+    &:active {
+      border-color: var(--nl-primary);
+    }
+  }
+
+  &__body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  &__title {
+    font-size: var(--nl-font-h3);
+    font-weight: 600;
+    line-height: var(--nl-lh-h3);
+    color: var(--nl-text-1);
+  }
+
+  &__sub {
+    font-size: var(--nl-font-caption);
+    line-height: var(--nl-lh-caption);
+    color: var(--nl-text-2);
+  }
+
+  &__chev {
+    flex-shrink: 0;
+    margin-left: auto;
+    font-size: 20px;
+    line-height: 1;
+    color: var(--nl-text-3);
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * 小入口 2×2（§5.3）
+ * 4 列在 390 宽上每格仅 ~83px，老人模式下 4 字标签会顶到格边，2×2 触控区也更大。
+ * 图标底板统一主色浅底（§4：同一页面不混用多种色块，颜色只用来表达状态）。
+ * -------------------------------------------------------------------------- */
+.entry-sm {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: var(--nl-space-2);
@@ -748,6 +985,8 @@ v-for="(e, i) in elders" :key="e.id" role="button" tabindex="0"
     gap: 4px;
     align-items: center;
     justify-content: center;
+    /* §4：点击区最小 44；这里留到 88，老人模式放大后也不至于挤 */
+    min-height: 88px;
     padding: var(--nl-space-3) 0;
     text-align: center;
     cursor: pointer;
@@ -755,12 +994,20 @@ v-for="(e, i) in elders" :key="e.id" role="button" tabindex="0"
     &:active {
       opacity: 0.7;
     }
+
+    /* §5.3 规定小入口图标 32，而 NlIconBox 内部固定 24 的 svg，
+       在 32 的盒子里会顶满，收到 20 才留得下内边距 */
+    :deep(.nl-iconbox svg) {
+      width: 20px;
+      height: 20px;
+    }
   }
 
   &__label {
     margin-top: 6px;
     font-size: var(--nl-font-body);
     font-weight: 600;
+    line-height: var(--nl-lh-body);
     color: var(--nl-text-1);
   }
 }
