@@ -125,35 +125,46 @@ defineEmits(['click'])
     margin-top: var(--nl-space-2);
   }
 
+  /* §5.3：已完成 = **绿色实心点**。这里用状态色 --nl-state-done 而不是角色主色 ——
+     时间轴表达的是「这单走到哪一步」，属状态语义（§2.3），不该随登录角色变色。 */
   &__node.is-done .nl-timeline__dot {
-    background: var(--nl-primary);
+    background: var(--nl-state-done);
   }
   &__node.is-done .nl-timeline__label {
     color: var(--nl-text-1);
   }
   &__node.is-done .nl-timeline__line {
-    background: var(--nl-primary);
+    background: var(--nl-state-done);
   }
 
+  /* §5.3：进行中 = **蓝色空心加光环**。空心（白底 + 2px 描边）原有，
+     光环原先写死旧主色的 rgba(29,111,242,.12)，换主色后会露馅，改走状态色环令牌。 */
   &__node.is-current .nl-timeline__dot {
-    color: var(--nl-primary-text);
+    color: var(--nl-state-active);
     background: var(--nl-bg-card);
-    border: 2px solid var(--nl-primary);
-    box-shadow: 0 0 0 6px rgba(29, 111, 242, 0.12);
+    border: 2px solid var(--nl-state-active);
+    box-shadow: 0 0 0 6px var(--nl-state-active-ring);
     animation: nl-timeline-pulse 1.6s ease-in-out infinite;
   }
   &__node.is-current .nl-timeline__label {
-    color: var(--nl-primary-text);
+    color: var(--nl-state-active);
     font-weight: 600;
+  }
+
+  /* 尊重系统「减少动态效果」（§7） */
+  @media (prefers-reduced-motion: reduce) {
+    &__node.is-current .nl-timeline__dot {
+      animation: none;
+    }
   }
 }
 
 @keyframes nl-timeline-pulse {
   0%, 100% {
-    box-shadow: 0 0 0 6px rgba(29, 111, 242, 0.12);
+    box-shadow: 0 0 0 6px var(--nl-state-active-ring);
   }
   50% {
-    box-shadow: 0 0 0 10px rgba(29, 111, 242, 0);
+    box-shadow: 0 0 0 10px var(--nl-state-active-ring-fade);
   }
 }
 </style>

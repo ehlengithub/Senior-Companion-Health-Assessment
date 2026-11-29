@@ -66,6 +66,10 @@ $nl-state-danger: #c62828; // 异常 / 漏服三级 / 失败
 $nl-state-danger-bg: #fdecec;
 $nl-state-neutral: #4b5565; // 中性提示 / 助手兜底
 $nl-state-neutral-bg: #f1f3f7;
+// 进行中节点的外发光环（时间轴「空心加光环」）。固定 rgba 而非 color-mix：
+// 状态色不随角色变，环色也必须跟着不变，否则四端的光环深浅不一。
+$nl-state-active-ring: rgba(31, 95, 191, 0.12);
+$nl-state-active-ring-fade: rgba(31, 95, 191, 0);
 
 // 旧语义色名映射到新状态色，保证既有组件不改名也能跟着换色
 $nl-success: $nl-state-done;
