@@ -146,10 +146,11 @@ Senior Companion Health Assessment/
 │   ├── review/                      ← 评审记录
 │   ├── security/                    ← 安全评估
 │   └── reports/                     ← 测试报告 / 验收报告 / 验收基线 / 压测
+├── plans/                           ← 专项实施计划（地图追踪 / 找回密码 / 产品反馈等，一次一个特性）
 ├── backend/
 │   ├── pom.xml
 │   ├── sql/                          ← Flyway 脚本唯一真源
-│   │   ├── V1__init_schema.sql       20 张基础表 DDL（V4–V13 另有 9 张增量表，合计 29 张，以 sql 目录为准）
+│   │   ├── V1__init_schema.sql       20 张基础表 DDL（V4–V13 另有 9 张增量表，合计 29 张；迁移已到 V18，V14–V18 为约束/标记类不建新表，以 sql 目录为准）
 │   │   ├── V2__seed_data.sql         种子数据
 │   │   ├── V3__seed_boundary.sql     边界场景补充
 │   │   └── tools/                    生成器 + 校验 SQL（**不参与运行时**，唯一例外是 `region_code_mapping.json`，见其 README）
@@ -202,7 +203,8 @@ Senior Companion Health Assessment/
         │       └── app.js        全局 UI（含 elderlyMode）
         ├── utils/
         │   ├── request.js        Axios 封装
-        │   └── auth.js           localStorage 读写
+        │   ├── auth.js           localStorage 读写
+        │   └── baiduMap.js       百度地图 JSAPI 加载器（ADR-0022）
         ├── styles/
         │   ├── variables.scss    设计令牌（编译期）
         │   ├── index.scss        全局样式（运行期 CSS 自定义属性）
@@ -211,13 +213,12 @@ Senior Companion Health Assessment/
         │   └── BasicLayout.vue   主布局
         ├── views/
         │   ├── login/index.vue
-        │   ├── dashboard/index.vue
-        │   ├── elder / family / companion / admin / profile / error
+        │   ├── elder / family / companion / admin（含 dashboard）/ profile / chat / feedback / legal / error
         └── components/
             └── ModulePlaceholder.vue   骨架阶段占位组件
 ├── ai-service/                    ← V3.7 AI 助手服务（独立 Python 进程，8081；只监听 127.0.0.1）
 │   ├── requirements.txt           ← 依赖清单（经人工逐项批准并冻结，改动需重新报批）
-│   ├── app/                       ← FastAPI 应用：main / config / schemas / paths / intents / knowledge / guard / llm / prompts / actions / service
+│   ├── app/                       ← FastAPI 应用：main / config / schemas / paths / intents / knowledge / guard / llm / prompts / actions / service / selfcheck
 │   ├── knowledge/faq.json         ← FAQ 知识库（条数以该文件为准，当前 38 条，每条带 source + anchor 指向 docs/api 真实锚点）
 │   ├── tests/                     ← pytest 单测（核心断言不依赖 LLM 与网络）
 │   └── .env.example               ← 环境变量样例（只有占位符，.env 不入库）
