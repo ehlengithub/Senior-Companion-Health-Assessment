@@ -94,7 +94,7 @@ function handleImageError() {
     padding: 2px 6px;
     font-size: var(--nl-font-micro);
     font-weight: 500;
-    color: #fff;
+    color: var(--nl-text-inverse);
     background: var(--nl-success);
     border: 1.5px solid var(--nl-bg-card);
     border-radius: 999px;
@@ -124,7 +124,7 @@ function handleImageError() {
 
   /* 反色底（主色渐变头部）上的头像：半透明白底 + 白字 */
   &.is-inverse {
-    background: rgb(255 255 255 / 22%);
+    background: var(--nl-overlay-light);
   }
 
   &.is-primary .nl-avatar__text {

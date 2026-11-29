@@ -92,7 +92,7 @@ defineProps({
     code {
       padding: 1px 6px;
       font-family: Consolas, Monaco, monospace;
-      background: #fff;
+      background: var(--nl-bg-card);
       border-radius: 4px;
     }
   }

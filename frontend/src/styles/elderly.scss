@@ -41,10 +41,10 @@ html.elderly-mode {
   --nl-lh-micro: 20px;
   --nl-lh-btn: #{$nl-lh-btn-elderly}; // 30
 
-  /* 正文颜色加深（去灰对比） */
-  --nl-text-1: #111827;
-  --nl-text-2: #2b3542;
-  --nl-text-3: #46525f;
+  /* 正文颜色加深（去灰对比，取值真源在 variables.scss 的 $nl-text-*-elderly） */
+  --nl-text-1: #{$nl-text-1-elderly};
+  --nl-text-2: #{$nl-text-2-elderly};
+  --nl-text-3: #{$nl-text-3-elderly};
 
   /* 间距加大，按钮 / 列表行变高 */
   --nl-gutter: #{$nl-space-5};
@@ -138,7 +138,9 @@ html.elderly-mode {
     font-size: var(--nl-font-body);
     font-weight: 600;
     color: $nl-text-1;
-    background: #fff8e6;
+    /* 此前写死 #fff8e6：与全局警示浅底（$nl-warning-bg）近色不同源，
+       调警示色时会漏掉这一处。 */
+    background: $nl-warning-bg;
     border-left: 6px solid $nl-warning;
     border-radius: var(--nl-radius-card);
   }

@@ -366,7 +366,7 @@ onBeforeUnmount(() => {
   &__dot {
     width: 6px;
     height: 6px;
-    background: #fff;
+    background: var(--nl-text-inverse);
     border-radius: 50%;
 
     &.is-open {
@@ -387,7 +387,7 @@ onBeforeUnmount(() => {
 
     &:hover {
       color: var(--nl-text-inverse);
-      background: rgb(255 255 255 / 16%);
+      background: var(--nl-overlay-light);
     }
   }
   &__readonly {

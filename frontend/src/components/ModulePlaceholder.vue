@@ -107,7 +107,7 @@ defineProps({
 code {
   padding: 2px 6px;
   font-family: Consolas, Monaco, monospace;
-  background: rgb(31 39 51 / 6%);
+  background: var(--nl-bg-sunken);
   border-radius: 4px;
 }
 </style>

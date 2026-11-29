@@ -143,7 +143,7 @@ function onCommand(cmd) {
   &:focus-visible {
     background: var(--nl-primary-ghost);
     border-color: var(--nl-primary-light);
-    outline: none;
+    /* 不清 outline：幽灵底 + 全局 :focus-visible 焦点环同时给出键盘位置反馈 */
   }
 
   &:active {

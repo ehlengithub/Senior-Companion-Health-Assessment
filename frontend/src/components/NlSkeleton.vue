@@ -70,4 +70,13 @@ guardComponentApi('NlSkeleton', { props: ['count', 'height', 'card'] }, useAttrs
     background-position: -200% 0;
   }
 }
+
+/* 系统开了「减少动态效果」时流光静止：骨架条保持素色形状，
+   「正在加载」的轮廓语言仍然成立（与 NlTimeline / NlOrderInfoPanel /
+   404 页的组件级守卫同款；全局 index.scss 另有兜底）。 */
+@media (prefers-reduced-motion: reduce) {
+  .nl-skel__bar {
+    animation: none;
+  }
+}
 </style>

@@ -388,7 +388,9 @@ onBeforeUnmount(() => {
     align-items: center;
     color: var(--nl-text-1);
     cursor: pointer;
-    outline: none;
+    /* 不清 outline：这是可点击的用户区（el-dropdown 触发器），键盘焦点环
+       由全局 :focus-visible 提供（此前 outline:none 把全局焦点规则压掉，
+       Tab 到这里看不见位置）。 */
   }
 
   &__main {

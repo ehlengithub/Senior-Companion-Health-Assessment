@@ -204,6 +204,18 @@ function labelOverlay(BMap, point, text, bg) {
 }
 
 /**
+ * 运行期读取 CSS 令牌的字面色值。
+ *
+ * 百度地图 overlay API 只收字面色字符串，吃不到 var(--nl-*)；
+ * 陪诊员点位必须跟随四端角色主色（<html data-role> 切换 --nl-primary），
+ * 因此在绘制时从计算样式里取一次真值（dashboard.vue 的 ECharts 调色板同款取法）。
+ * 角色色只在登录态变化时切换，地图面板每次挂载都会重绘，取一次即可。
+ */
+function cssToken(name) {
+  return window.getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+}
+
+/**
  * 把 props 画到地图上（全量重绘）。
  *
  * 全量重绘而不是增量 diff：单订单的点数是几十个量级（轨迹已抽稀），
@@ -260,17 +272,19 @@ function renderOverlays() {
     }
   })
 
-  // ④ 陪诊员最新点（蓝，最后画，保证在最上层）
+  // ④ 陪诊员最新点（当前角色主色，最后画，保证在最上层）
   const latest = props.point ? wgs84ToBd09(props.point.lng, props.point.lat) : null
   if (latest) {
     const p = new BMap.Point(latest.lng, latest.lat)
     points.push(p)
-    const dot = dotOverlay(BMap, p, '#1d6ff2', 45)
+    // overlay API 不认 var(--nl-primary)，绘制时取角色主题的真值
+    const rolePrimary = cssToken('--nl-primary') || '#1f5fbf'
+    const dot = dotOverlay(BMap, p, rolePrimary, 45)
     dot.addEventListener('click', () => {
       map.openInfoWindow(new BMap.InfoWindow(`陪诊员<br>${statusText.value}`), p)
     })
     addOverlay(dot)
-    addOverlay(labelOverlay(BMap, p, '陪诊员', '#1d6ff2'))
+    addOverlay(labelOverlay(BMap, p, '陪诊员', rolePrimary))
   }
 
   if (points.length === 0) return
@@ -484,7 +498,9 @@ defineExpose({ retry: initMap })
     width: 100%;
     border-radius: var(--nl-radius-card);
     overflow: hidden;
-    background: var(--nl-bg-subtle, #f2f4f7);
+    /* 此前写成 var(--nl-bg-subtle, #f2f4f7)：令牌名不存在（正确名是
+       --nl-bg-sunken），fallback 让错误静默通过 —— FE-11 明令禁止的写法。 */
+    background: var(--nl-bg-sunken);
 
     // 百度地图会在容器内注入 .BMap_cpyCtrl / .BMap_scaleCtrl 等绝对定位元素，
     // 这里把容器设成 relative 让它们相对本容器定位而不是相对整页

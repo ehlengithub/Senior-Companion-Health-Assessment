@@ -399,7 +399,11 @@ applyDemoAccount(activeRole.value)
     border: 1.5px solid transparent;
     border-radius: $nl-radius-btn;
     cursor: pointer;
-    transition: all 0.18s;
+    /* 只过渡确实会变的属性：transition:all 会把不相关的属性也卷进补间 */
+    transition:
+      transform 0.18s,
+      border-color 0.18s,
+      background-color 0.18s;
 
     &:hover {
       transform: translateY(-1px);
@@ -447,7 +451,8 @@ applyDemoAccount(activeRole.value)
     align-items: center;
     justify-content: center;
     width: 120px;
-    height: 40px;
+    /* 可点击的验证码图是独立触控目标，44px 是 WCAG 2.2 / Apple HIG 下限 */
+    height: 44px;
     overflow: hidden;
     cursor: pointer;
     background: var(--nl-bg-sunken);

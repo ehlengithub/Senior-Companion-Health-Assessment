@@ -284,6 +284,16 @@ onMounted(loadHistory)
             <p class="asst__foot">本助手不提供医疗诊断与用药建议</p>
           </div>
         </div>
+
+        <!-- 等待 AI 回复的「正在输入」占位：接口往返常要一两秒，此前只有发送按钮
+             在转圈，消息区纹丝不动，用户会以为没发出去。 -->
+        <div v-if="sending" class="asst__row is-assistant" role="status" aria-label="助手正在输入">
+          <div class="asst__bubble asst__bubble--typing">
+            <span class="asst__typing-dot" />
+            <span class="asst__typing-dot" />
+            <span class="asst__typing-dot" />
+          </div>
+        </div>
       </div>
 
       <div class="asst__input">
@@ -376,6 +386,15 @@ onMounted(loadHistory)
               <p class="asst__foot">本助手不提供医疗诊断与用药建议</p>
             </div>
           </div>
+
+          <!-- 等待 AI 回复的「正在输入」占位（与 Mobile 形态同款） -->
+          <div v-if="sending" class="asst__row is-assistant" role="status" aria-label="助手正在输入">
+            <div class="asst__bubble asst__bubble--typing">
+              <span class="asst__typing-dot" />
+              <span class="asst__typing-dot" />
+              <span class="asst__typing-dot" />
+            </div>
+          </div>
         </div>
 
         <div class="asst__presets">
@@ -457,6 +476,45 @@ onMounted(loadHistory)
 
 .asst__row.is-assistant .asst__bubble {
   max-width: 100%;
+}
+
+/* 「正在输入」气泡：三点点联 1.2s 循环（<5s 免暂停钮）。
+   reduced-motion 由 index.scss 的全局兜底冻结 —— 点保持可见，
+   不需要组件级守卫。 */
+.asst__bubble--typing {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  min-height: 24px;
+  padding: var(--nl-space-2) var(--nl-space-3);
+}
+
+.asst__typing-dot {
+  width: 6px;
+  height: 6px;
+  background: var(--nl-text-3);
+  border-radius: 50%;
+  animation: asst-typing 1.2s ease-in-out infinite;
+
+  &:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+
+  &:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+}
+
+@keyframes asst-typing {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
 }
 
 /* 服务端的回答带换行（三段式结构靠换行分段），所以保留 pre-wrap */

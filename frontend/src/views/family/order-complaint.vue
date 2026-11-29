@@ -466,7 +466,8 @@ v-for="t in COMPLAINT_TYPES" :key="t.value" role="button" tabindex="0"
   align-items: center;
   justify-content: center;
   padding: 0 14px;
-  height: 40px;
+  /* 独立上传触控目标：44px 是 WCAG 2.2 / Apple HIG 下限（此前 40px 不达标） */
+  min-height: 44px;
   font-size: var(--nl-font-caption);
   color: var(--nl-primary-text);
   background: var(--nl-bg-card);

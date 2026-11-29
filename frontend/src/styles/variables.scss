@@ -93,6 +93,10 @@ $nl-dot-on-dark-warn: #ffe08a;
 $nl-dot-on-dark-bad: #ffc2bd;
 // 骨架屏高光：比 --nl-bg-sunken 亮一档，形成流光
 $nl-skeleton-shine: #eef2f7;
+// 浅色叠层：主色渐变 / 深色底上的「白幽灵层」——反色底头像（NlAvatar is-inverse）
+// 与深底按钮 hover（NlChatPanel 头部刷新钮）。同一层语言用一个值：
+// 20% 在两种深底上都刚好显形又不抢内容。
+$nl-overlay-light: rgba(255, 255, 255, 0.2);
 
 // -------------------- 排行榜奖牌色（R2 新增） --------------------
 // 为什么单列一组：陪诊员排行前三名的徽章底色。它们是**装饰性识别**，
@@ -224,6 +228,12 @@ $nl-desktop-col-min: 420px;
 $elderly-touch-min: 48px; // 可点击元素最小高度
 $elderly-font-min: 18px; // 老人模式正文最小字号
 $elderly-contrast-ratio: 4.5; // WCAG AA
+
+// 大字模式下的正文三档加深值（elderly.scss 覆盖 --nl-text-1/2/3 用）。
+// 收进变量与 $nl-font-*-elderly 同一出处：老人模式的全部取值只在这里改。
+$nl-text-1-elderly: #111827;
+$nl-text-2-elderly: #2b3542;
+$nl-text-3-elderly: #46525f;
 
 // -------------------- 布局尺寸 --------------------
 $sidebar-width: 220px;

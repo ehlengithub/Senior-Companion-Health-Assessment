@@ -133,7 +133,9 @@ function goHome() {
     width: 132px;
     height: 132px;
     color: var(--nl-text-3);
-    animation: nl-404-float 6s ease-in-out infinite;
+    /* 周期压在 5s 以内：tasteskill 规定循环超过 5s 必须提供暂停钮 ——
+       4.8s 落在免暂停区间，同时保留缓慢漂浮的呼吸感。 */
+    animation: nl-404-float 4.8s ease-in-out infinite;
   }
 
   /* 指路牌上的问号：唯一的品牌色点缀 */

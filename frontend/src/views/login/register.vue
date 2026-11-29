@@ -356,7 +356,8 @@ loadCaptcha()
     align-items: center;
     justify-content: center;
     width: 120px;
-    height: 40px;
+    /* 可点击的验证码图是独立触控目标，44px 是 WCAG 2.2 / Apple HIG 下限 */
+    height: 44px;
     overflow: hidden;
     cursor: pointer;
     background: var(--nl-bg-sunken);

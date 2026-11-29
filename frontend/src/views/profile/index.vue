@@ -835,7 +835,9 @@ async function submitDeactivate() {
   &__role {
     margin-top: 4px;
     font-size: var(--nl-font-caption);
-    color: rgba(255, 255, 255, 0.82);
+    /* 主色渐变底上的角色名：走反色令牌的实色白 ——
+       此前 rgba(255,255,255,.82) 与底色混色后对比度反而更低，实色白更清晰。 */
+    color: var(--nl-text-inverse);
   }
 }
 
@@ -844,11 +846,14 @@ async function submitDeactivate() {
   overflow: hidden;
   background: var(--nl-primary-gradient);
   border: none;
-  box-shadow: 0 8px 18px rgba(29, 111, 242, 0.2);
+  /* 阴影走既有三档阴影体系（此前写死弃用旧主色 #1d6ff2 的 rgba，
+     切角色主题后阴影仍是蓝，不跟随 <html data-role>）。 */
+  box-shadow: var(--nl-shadow-float);
 
   :deep(.nl-avatar) {
     box-sizing: border-box;
-    border: 3px solid rgba(255, 255, 255, 0.72);
+    /* 头像环与 NlAvatar 徽章描边同源（--nl-bg-card）：实色白环比 72% 透明更利落 */
+    border: 3px solid var(--nl-bg-card);
   }
 }
 

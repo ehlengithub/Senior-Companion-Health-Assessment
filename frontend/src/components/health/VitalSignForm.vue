@@ -299,7 +299,8 @@ async function submit() {
   }
 
   &__type {
-    height: 38px;
+    /* 分段切换钮是独立触控目标：44px 下限（此前 38px，老年用户点不准） */
+    min-height: 44px;
     border: 0;
     border-radius: 10px;
     background: transparent;
