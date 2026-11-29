@@ -30,7 +30,14 @@ const props = defineProps({
 })
 
 const px = computed(() => `${props.size}px`)
-const fontPx = computed(() => `${Math.round(props.size * 0.42)}px`)
+/**
+ * 昵称首字字号 = 直径 × 0.42，但**不低于 12px**。
+ *
+ * 24px 的头像（列表行里的陪诊员/家属）按 0.42 算出来是 10px，
+ * 是全站最小的文字，在《设计定位》§10「辅助字号不小于 13」的样式扫描里会被判为违规。
+ * 首字本身是装饰字形、不承载信息，但它没有理由比 Tab 标签（12px，§3.1 允许的下限）还小。
+ */
+const fontPx = computed(() => `${Math.max(12, Math.round(props.size * 0.42))}px`)
 const imageAvailable = ref(false)
 
 // 头像地址失效时回退到昵称首字，避免出现浏览器的破损图片图标。

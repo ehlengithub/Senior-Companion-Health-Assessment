@@ -179,6 +179,18 @@
   --el-font-size-base: var(--nl-font-body);
   --el-font-size-small: var(--nl-font-caption);
   --el-font-size-large: var(--nl-font-h3);
+  /* §5.1 规定 Tag 字号 13。Element Plus 的 el-tag 走独立的 --el-tag-font-size
+     （默认 12px），既不吃 --el-font-size-small 也不吃 font-size，只能单独覆盖。
+     §10「辅助字号不小于 13」的扫描里，这里是最容易漏的一处。 */
+  --el-tag-font-size: var(--nl-font-caption);
+
+  /* ⚠️ 上面那行只改 :root 不够：Element Plus 在 `.el-tag` 自身又声明了一次
+     `--el-tag-font-size: 12px`（组件级变量），会把 :root 的值盖掉 ——
+     实测 :root 已是 13px，而 .el-tag__content 仍算出 12px。
+     必须在同名选择器上再声明一次才生效。 */
+  .el-tag {
+    --el-tag-font-size: var(--nl-font-caption);
+  }
   --el-border-radius-base: var(--nl-radius-btn);
   --el-border-radius-small: var(--nl-radius-chip);
 
