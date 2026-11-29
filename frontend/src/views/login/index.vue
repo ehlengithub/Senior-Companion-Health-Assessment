@@ -2,7 +2,10 @@
 /**
  * 登录页（M-01 · docs/design/design.md §1.2）
  *
- * - 顶部品牌区（医疗蓝渐变 + 心形 SVG logo + slogan）
+ * - 布局：桌面 ≥768px 左右分栏（左 = 品牌叙事渐变面板 + 价值点，右 = 表单卡），
+ *   移动端单列堆叠；断点与 useDevice 的 MOBILE_QUERY（max-width: 767px）同源
+ * - 品牌块走 NlAuthBrand（三页共用单一来源）；标题/标语用插槽注入，
+ *   保住 e2e 依赖的 .login__title
  * - 角色快速选择（4 角色卡片，选中切换对应演示账号）
  * - 表单：手机号 + 密码 + 图形验证码
  * - 底部：忘记密码 + 注册 + 免责文案
@@ -12,6 +15,7 @@ import { reactive, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore, ROLE_LABELS } from '@/store/modules/user'
+import { NlAuthBrand } from '@/components'
 import { getCaptcha } from '@/api/auth'
 import { resolveRedirect } from '@/router/index'
 
@@ -73,6 +77,16 @@ const ROLE_CARDS = [
   { role: 'FAMILY',    label: '家属',     hint: '下单 · 绑定老人 · 看进度', tone: 'primary', account: 'fam001' },
   { role: 'COMPANION', label: '陪诊员',   hint: '抢单 · 6 节点打卡 · 收入', tone: 'warning', account: 'comp001' },
   { role: 'ADMIN',     label: '管理员',   hint: '数据看板 · 审资质 · 调纠纷', tone: 'purple', account: 'admin' }
+]
+
+/**
+ * 桌面左栏的价值点 —— 文案与角色卡的提示语同源（不发明新话术），纯展示。
+ * tone 对应三个角色的状态色浅底（见 design.md §2.2），移动端整块隐藏。
+ */
+const VALUE_POINTS = [
+  { text: '家属远程下单 · 绑定老人 · 用药协同', tone: 'primary' },
+  { text: '陪诊员接单打卡 · 6 节点全程可查', tone: 'warning' },
+  { text: '老人只读视图 · 字号最大 · 一步直达', tone: 'success' }
 ]
 
 const activeRole = ref('FAMILY')
@@ -168,145 +182,153 @@ applyDemoAccount(activeRole.value)
 
 <template>
   <div class="login">
-    <!-- ==================== 品牌区 ==================== -->
-    <div class="login__brand">
-      <div class="login__logo">
-        <svg viewBox="0 0 32 32" width="36" height="36" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M16 28S4 20 4 12.5C4 8 7.5 4.5 11 4.5c1.7 0 3.6.7 5 2.7 1.4-2 3.3-2.7 5-2.7 3.5 0 7 3.5 7 8C28 20 16 28 16 28z" fill="white" />
-          <!-- 心形眼睛用 style 而非 stroke 属性引用令牌：SVG 表现属性不支持 var()，
-               而这些"眼睛"是为了透出 logo 底色（--nl-primary），必须跟着角色主题走 -->
-          <path d="M9 14h4M19 14h4" style="stroke: var(--nl-primary)" stroke-width="1.5" stroke-linecap="round" />
-        </svg>
-      </div>
-      <h1 class="login__title">银龄伴诊</h1>
-      <p class="login__slogan">让每一次就医，都有温暖的陪伴</p>
-    </div>
+    <!-- ==================== 品牌区：移动端页头 / 桌面端左栏 ==================== -->
+    <aside class="login__aside">
+      <NlAuthBrand class="login__brand">
+        <template #title>
+          <h1 class="login__title">银龄伴诊</h1>
+        </template>
+        <template #slogan>
+          <p class="login__slogan">让每一次就医，都有温暖的陪伴</p>
+        </template>
+      </NlAuthBrand>
+
+      <!-- 价值点：桌面左栏专属叙事；移动端隐藏，空间留给表单 -->
+      <ul class="login__values" aria-label="平台核心能力">
+        <li v-for="v in VALUE_POINTS" :key="v.text" class="login__value">
+          <span class="login__value-dot" :class="`is-${v.tone}`" aria-hidden="true"></span>
+          <span class="login__value-text">{{ v.text }}</span>
+        </li>
+      </ul>
+    </aside>
 
     <!-- ==================== 登录卡片 ==================== -->
-    <div class="login__card">
-      <!-- 角色快速选择 -->
-      <section class="login__roles" aria-label="快速选择身份">
-        <p class="login__roles-title">请选择您的身份</p>
-        <div class="login__roles-grid">
-          <button
-            v-for="r in ROLE_CARDS"
-            :key="r.role"
-            :class="['login__rolecard', `is-${r.tone}`, { 'is-active': activeRole === r.role }]"
-            type="button"
-            @click="pickRole(r)"
-          >
-            <span class="login__rolecard-label">{{ r.label }}</span>
-            <span class="login__rolecard-hint">{{ r.hint }}</span>
-          </button>
-        </div>
-      </section>
+    <main class="login__main">
+      <div class="login__card">
+        <!-- 角色快速选择 -->
+        <section class="login__roles" aria-label="快速选择身份">
+          <p class="login__roles-title">请选择您的身份</p>
+          <div class="login__roles-grid">
+            <button
+              v-for="r in ROLE_CARDS"
+              :key="r.role"
+              :class="['login__rolecard', `is-${r.tone}`, { 'is-active': activeRole === r.role }]"
+              type="button"
+              @click="pickRole(r)"
+            >
+              <span class="login__rolecard-label">{{ r.label }}</span>
+              <span class="login__rolecard-hint">{{ r.hint }}</span>
+            </button>
+          </div>
+        </section>
 
-      <el-divider class="login__divider">或使用账号密码登录</el-divider>
+        <el-divider class="login__divider">或使用账号密码登录</el-divider>
 
-      <!-- 表单 -->
-      <el-form
-        ref="formRef"
-        :model="form"
-        :rules="rules"
-        size="large"
-        label-position="top"
-        @submit.prevent="handleSubmit"
-      >
-        <el-form-item label="手机号 / 用户名" prop="username">
-          <el-input
-            v-model="form.username"
-            placeholder="请输入手机号或用户名"
-            clearable
-            autocomplete="username"
-          >
-            <template #prefix>
-              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6">
-                <rect x="2" y="2" width="12" height="12" rx="2" />
-                <path d="M5 6h6M5 8h6M5 10h3" stroke-linecap="round" />
-              </svg>
-            </template>
-          </el-input>
-        </el-form-item>
-
-        <el-form-item label="密码" prop="password">
-          <el-input
-            v-model="form.password"
-            type="password"
-            placeholder="请输入密码"
-            show-password
-            autocomplete="current-password"
-            @keydown.enter.prevent="handleSubmit"
-          >
-            <template #prefix>
-              <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6">
-                <rect x="2" y="6" width="12" height="9" rx="2" />
-                <path d="M5 6V4a3 3 0 1 1 6 0v2" />
-              </svg>
-            </template>
-          </el-input>
-        </el-form-item>
-
-        <el-form-item label="验证码" prop="captchaCode">
-          <div class="login__captcha">
+        <!-- 表单 -->
+        <el-form
+          ref="formRef"
+          :model="form"
+          :rules="rules"
+          size="large"
+          label-position="top"
+          @submit.prevent="handleSubmit"
+        >
+          <el-form-item label="手机号 / 用户名" prop="username">
             <el-input
-              v-model="form.captchaCode"
-              placeholder="请输入右侧 4 位验证码"
-              maxlength="4"
+              v-model="form.username"
+              placeholder="请输入手机号或用户名"
+              clearable
+              autocomplete="username"
+            >
+              <template #prefix>
+                <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <rect x="2" y="2" width="12" height="12" rx="2" />
+                  <path d="M5 6h6M5 8h6M5 10h3" stroke-linecap="round" />
+                </svg>
+              </template>
+            </el-input>
+          </el-form-item>
+
+          <el-form-item label="密码" prop="password">
+            <el-input
+              v-model="form.password"
+              type="password"
+              placeholder="请输入密码"
+              show-password
+              autocomplete="current-password"
               @keydown.enter.prevent="handleSubmit"
             >
               <template #prefix>
                 <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6">
-                  <path d="M9 2L5 6M7 2L3 6" stroke-linecap="round" />
-                  <path d="M14 5v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7" />
-                  <text x="8" y="13" text-anchor="middle" font-size="6" fill="currentColor" font-family="serif" stroke="none">A?</text>
+                  <rect x="2" y="6" width="12" height="9" rx="2" />
+                  <path d="M5 6V4a3 3 0 1 1 6 0v2" />
                 </svg>
               </template>
             </el-input>
-            <div role="button" tabindex="0" class="login__captcha-img" title="点击更换验证码" @keydown.enter.prevent="loadCaptcha" @keydown.space.prevent="loadCaptcha" @click="loadCaptcha">
-              <img v-if="captchaImage" :src="captchaImage" alt="验证码" />
-              <span v-else class="login__captcha-empty">点击刷新</span>
+          </el-form-item>
+
+          <el-form-item label="验证码" prop="captchaCode">
+            <div class="login__captcha">
+              <el-input
+                v-model="form.captchaCode"
+                placeholder="请输入右侧 4 位验证码"
+                maxlength="4"
+                @keydown.enter.prevent="handleSubmit"
+              >
+                <template #prefix>
+                  <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6">
+                    <path d="M9 2L5 6M7 2L3 6" stroke-linecap="round" />
+                    <path d="M14 5v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7" />
+                    <text x="8" y="13" text-anchor="middle" font-size="6" fill="currentColor" font-family="serif" stroke="none">A?</text>
+                  </svg>
+                </template>
+              </el-input>
+              <div role="button" tabindex="0" class="login__captcha-img" title="点击更换验证码" @keydown.enter.prevent="loadCaptcha" @keydown.space.prevent="loadCaptcha" @click="loadCaptcha">
+                <img v-if="captchaImage" :src="captchaImage" alt="验证码" />
+                <span v-else class="login__captcha-empty">点击刷新</span>
+              </div>
             </div>
+          </el-form-item>
+
+          <div class="login__row">
+            <!--
+              「记住我」不是死控件：勾选 → 令牌存 localStorage（配合 7 天有效的 refreshToken，
+              关掉浏览器再打开仍在）；不勾选 → 存 sessionStorage（关掉标签页即失效）。
+              实现见 frontend/src/utils/auth.js 的 targetStore()。
+            -->
+            <el-checkbox
+              v-model="form.remember"
+              size="default"
+              title="勾选后 7 天内免登录（令牌保存在本机浏览器）"
+            >
+              7 天内自动登录
+            </el-checkbox>
+            <el-link type="primary" underline="never" @click="goForget">忘记密码？</el-link>
           </div>
-        </el-form-item>
 
-        <div class="login__row">
           <!--
-            「记住我」不是死控件：勾选 → 令牌存 localStorage（配合 7 天有效的 refreshToken，
-            关掉浏览器再打开仍在）；不勾选 → 存 sessionStorage（关掉标签页即失效）。
-            实现见 frontend/src/utils/auth.js 的 targetStore()。
+            提交按钮绑 :loading —— Element Plus 在 loading 时会自动禁用按钮。
+            ⚠️ 但真正防住「重复提交」的是 handleSubmit 里的 submitting 锁：
+            它在第一次 await 之前同步置位，两次调用只会有一次真正发出请求。
           -->
-          <el-checkbox
-            v-model="form.remember"
-            size="default"
-            title="勾选后 7 天内免登录（令牌保存在本机浏览器）"
+          <el-button
+            type="primary"
+            size="large"
+            round
+            class="login__submit"
+            :loading="submitting"
+            @click="handleSubmit"
           >
-            7 天内自动登录
-          </el-checkbox>
-          <el-link type="primary" underline="never" @click="goForget">忘记密码？</el-link>
-        </div>
+            登 录
+          </el-button>
 
-        <!--
-          提交按钮绑 :loading —— Element Plus 在 loading 时会自动禁用按钮。
-          ⚠️ 但真正防住「重复提交」的是 handleSubmit 里的 submitting 锁：
-          它在第一次 await 之前同步置位，两次调用只会有一次真正发出请求。
-        -->
-        <el-button
-          type="primary"
-          size="large"
-          round
-          class="login__submit"
-          :loading="submitting"
-          @click="handleSubmit"
-        >
-          登 录
-        </el-button>
-
-        <div class="login__hint">
-          还没有账号？
-          <el-link type="primary" underline="never" @click="goRegister">立即注册</el-link>
-        </div>
-      </el-form>
-    </div>
+          <div class="login__hint">
+            还没有账号？
+            <el-link type="primary" underline="never" @click="goRegister">立即注册</el-link>
+          </div>
+        </el-form>
+      </div>
+    </main>
 
     <!-- ==================== 底部免责 ==================== -->
     <footer class="login__footer">
@@ -324,68 +346,89 @@ applyDemoAccount(activeRole.value)
 .login {
   display: flex;
   flex-direction: column;
-  align-items: center;
   min-height: 100vh;
-  padding: 0 $nl-space-4 $nl-space-6;
+  /* dvh 兜底移动端地址栏收展；不支持的浏览器走上一行 */
+  min-height: 100dvh;
   background: linear-gradient(180deg, var(--nl-primary-ghost) 0%, var(--nl-bg) 320px);
 
-  &__brand {
+  /* ---- 品牌区：移动端 = 页头；≥768px 变左栏（见底部媒体查询） ---- */
+  &__aside {
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: $nl-space-8 0 $nl-space-5;
-    text-align: center;
-  }
-
-  &__logo {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 64px;
-    height: 64px;
-    margin-bottom: $nl-space-3;
-    background: var(--nl-primary-gradient);
-    border-radius: 18px;
+    padding: var(--nl-space-8) var(--nl-space-4) var(--nl-space-5);
   }
 
   &__title {
-    margin: 0;
-    font-size: 26px;
+    margin: var(--nl-space-3) 0 0;
+    font-size: var(--nl-font-display);
+    line-height: var(--nl-lh-display);
     font-weight: 700;
     letter-spacing: 1px;
     color: var(--nl-text-1);
   }
 
   &__slogan {
-    margin: 6px 0 0;
+    margin: var(--nl-space-1) 0 0;
     font-size: var(--nl-font-caption);
+    line-height: var(--nl-lh-caption);
     color: var(--nl-text-2);
     letter-spacing: 0.5px;
   }
 
+  /* 价值点列表：移动端整块隐藏 */
+  &__values {
+    display: none;
+  }
+
+  &__value-dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    border-radius: $nl-radius-pill;
+
+    &.is-primary { background: var(--nl-primary-light); }
+    &.is-success { background: var(--nl-success-bg); }
+    &.is-warning { background: var(--nl-warning-bg); }
+  }
+
+  &__value-text {
+    font-size: var(--nl-font-body);
+    line-height: var(--nl-lh-body);
+  }
+
+  /* ---- 登录卡片 ---- */
+  &__main {
+    width: 100%;
+    padding: 0 var(--nl-space-4) var(--nl-space-5);
+  }
+
   &__card {
     width: 100%;
-    max-width: 420px;
-    padding: $nl-space-5;
+    max-width: 440px;
+    margin: 0 auto;
+    padding: var(--nl-space-5);
     background: var(--nl-bg-card);
     border: 1px solid var(--nl-border);
     border-radius: $nl-radius-card;
   }
 
   &__roles {
-    margin-bottom: $nl-space-4;
+    margin-bottom: var(--nl-space-4);
   }
 
   &__roles-title {
-    margin: 0 0 $nl-space-3;
+    margin: 0 0 var(--nl-space-3);
     font-size: var(--nl-font-caption);
+    line-height: var(--nl-lh-caption);
     color: var(--nl-text-2);
   }
 
   &__roles-grid {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: $nl-space-2;
+    /* 移动端 2×2：390px 下 4 列每卡只剩 ~82px，提示语挤成竖条 */
+    grid-template-columns: repeat(2, 1fr);
+    gap: var(--nl-space-2);
   }
 
   &__rolecard {
@@ -394,9 +437,12 @@ applyDemoAccount(activeRole.value)
     gap: 2px;
     align-items: center;
     justify-content: center;
-    padding: 10px 4px;
+    /* 原生 button 是独立触控目标：48px 下限（老人模式同为 48） */
+    min-height: var(--nl-touch-min);
+    padding: var(--nl-space-2) var(--nl-space-1);
     background: var(--nl-bg-sunken);
-    border: 1.5px solid transparent;
+    /* 未选中态也给一条浅边框：纯靠 bg-sunken 与白卡的 1 档色差，卡片边界几乎不可见 */
+    border: 1.5px solid var(--nl-divider);
     border-radius: $nl-radius-btn;
     cursor: pointer;
     /* 只过渡确实会变的属性：transition:all 会把不相关的属性也卷进补间 */
@@ -431,7 +477,7 @@ applyDemoAccount(activeRole.value)
   }
 
   &__divider {
-    margin: $nl-space-3 0 $nl-space-4;
+    margin: var(--nl-space-3) 0 var(--nl-space-4);
 
     :deep(.el-divider__text) {
       font-size: var(--nl-font-caption);
@@ -475,7 +521,7 @@ applyDemoAccount(activeRole.value)
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: $nl-space-4;
+    margin-bottom: var(--nl-space-4);
   }
 
   &__submit {
@@ -485,7 +531,7 @@ applyDemoAccount(activeRole.value)
   }
 
   &__hint {
-    margin-top: $nl-space-4;
+    margin-top: var(--nl-space-4);
     font-size: var(--nl-font-caption);
     color: var(--nl-text-2);
     text-align: center;
@@ -493,28 +539,115 @@ applyDemoAccount(activeRole.value)
 
   &__footer {
     margin-top: auto;
-    padding-top: $nl-space-5;
+    padding: var(--nl-space-4) var(--nl-space-4) var(--nl-space-6);
     text-align: center;
 
     p {
-      margin: 4px 0;
+      margin: var(--nl-space-1) 0;
       font-size: var(--nl-font-caption);
+      line-height: var(--nl-lh-caption);
       color: var(--nl-text-2);
     }
   }
 
   &__footer-tip {
     max-width: 360px;
+    margin-inline: auto;
     color: var(--nl-text-2);
   }
 }
 
-/* 桌面端卡片稍大 */
+/* ==================== 桌面端 ≥768px：左右分栏 ====================
+   左栏品牌叙事（渐变面板）填满超宽屏的两侧空白；断点与 useDevice 的
+   MOBILE_QUERY（max-width: 767px）、NlDesktopShell 激活点同源。 */
 @media (min-width: 768px) {
   .login {
-    &__rolecard-hint {
-      display: block;
-    }
+    display: grid;
+    grid-template-columns: minmax(320px, 5fr) 7fr;
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'aside main'
+      'aside footer';
+    background: var(--nl-bg);
+  }
+
+  .login__aside {
+    grid-area: aside;
+    align-items: flex-start;
+    justify-content: center;
+    padding: var(--nl-space-8);
+    /* 不用官方 --nl-primary-gradient（#3d7ede 起笔）：135deg 面板左上是浅端，
+       白字/浅蓝字在 13-16px 档压不住 4.5:1；改用 primary-dark 起笔的加深版，
+       最浅处 #1f5fbf 对白字也有 6.09:1 */
+    background: linear-gradient(135deg, var(--nl-primary-dark) 0%, var(--nl-primary) 100%);
+
+    /* 品牌块翻白：白底 logo 盒 + 主色心形（眼睛透白）。
+       双类名压过组件自身的单类名规则，不依赖样式注入顺序 */
+    :deep(.nl-auth-brand__logo) { background: var(--nl-bg-card); }
+    :deep(.nl-auth-brand__heart) { fill: var(--nl-primary); }
+    :deep(.nl-auth-brand__eyes) { stroke: var(--nl-text-inverse); }
+  }
+
+  .login .login__brand {
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .login__title {
+    color: var(--nl-text-inverse);
+  }
+
+  .login__slogan {
+    /* 面板渐变换成 primary-dark 起笔后，浅蓝字换纯白：13px caption 也要过 4.5:1 */
+    color: var(--nl-text-inverse);
+  }
+
+  .login__values {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nl-space-4);
+    width: 100%;
+    max-width: 320px;
+    margin: var(--nl-space-6) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .login__value {
+    display: flex;
+    align-items: center;
+    gap: var(--nl-space-3);
+  }
+
+  .login__value-text {
+    color: var(--nl-text-inverse);
+  }
+
+  .login__main {
+    grid-area: main;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--nl-space-8) var(--nl-space-6);
+  }
+
+  .login__footer {
+    grid-area: footer;
+    margin-top: 0;
+    padding: 0 var(--nl-space-6) var(--nl-space-5);
+  }
+
+  .login__footer-tip {
+    /* 桌面放宽到一行放下：360px 会把免责文案折成两行居中，观感破碎 */
+    max-width: 480px;
+  }
+
+  .login__roles-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .login__rolecard-hint {
+    display: block;
   }
 }
 </style>

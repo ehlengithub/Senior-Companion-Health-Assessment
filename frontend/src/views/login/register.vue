@@ -20,7 +20,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { NlPageShell } from '@/components'
+import { NlPageShell, NlAuthBrand } from '@/components'
 import { getCaptcha, register } from '@/api/auth'
 import { PHONE_RE, PHONE_MSG, PASSWORD_RE, PASSWORD_MSG } from '@/constants/validation'
 
@@ -153,6 +153,9 @@ loadCaptcha()
 
 <template>
   <NlPageShell title="注册账号">
+    <!-- 品牌头：与登录页同一来源（NlAuthBrand）；默认标题是 p，页面级 h1 留给壳顶栏 -->
+    <NlAuthBrand class="auth-brand" :size="48" />
+
     <!-- 角色选择 -->
     <section class="role-pick">
       <button
@@ -262,6 +265,11 @@ loadCaptcha()
 <style scoped lang="scss">
 @use '@/styles/variables.scss' as *;
 
+/* 品牌头：与登录页同一套视觉语言（登录页桌面分栏为渐变面板，本页浅底） */
+.auth-brand {
+  padding: var(--nl-space-6) 0 var(--nl-space-4);
+}
+
 .role-pick {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -280,6 +288,16 @@ loadCaptcha()
     border-radius: var(--nl-radius-card);
     cursor: pointer;
     color: var(--nl-text-2);
+    /* 与登录页 rolecard 同一款微交互：悬停轻浮起 + 边框加深 */
+    transition:
+      transform 0.18s,
+      border-color 0.18s,
+      background-color 0.18s;
+
+    &:hover {
+      transform: translateY(-1px);
+      border-color: var(--nl-border-strong);
+    }
 
     &.is-active {
       color: var(--nl-primary-text);

@@ -19,6 +19,10 @@
 
 - **landing/**：新增产品主页（极简口径 · 家属视角）。hero 为 centred 发牌（复刻家属端订单详情：6 节点打卡时间线 + 实时动态），下接怎么运作（三步 + 流转时间线图）、核心能力 4 卡（全程可视 / 用药协同 / 家属智能助手 / 老人模式）、定位陈述（word-highlight，README 原句）、信任与边界（资质审核记录卡 + 费用规则行：工作日 128 元 · 夜间或周末 158 元 · 线上记账线下结算）、footer-statement 收尾。文案全部取自 README/PRD/产品实现事实，免责声明沿用登录页原文；纯静态新增（`landing/index.html` + 静态资源），零 npm 依赖，不触及 `frontend/` 工程与 CI 门禁。tasteskill 完成门禁 PASS（4 条 waiver 逐条留档于 `landing/.taste-skill/`，未入库）。
 
+### Changed
+
+- **frontend/**：登录相关三页（登录 M-01 / 注册 M-02 / 找回密码 M-03）响应式重构，统一同一套视觉语言。登录页桌面 ≥768px 改为左右分栏（左 = 品牌叙事渐变面板 + 三条价值点，右 = 表单卡），消灭超宽屏（2000px+）两侧大面积空白——此前 420px 卡片居中且全文件无 ≥768px 媒体查询；移动端单列堆叠，角色卡 4 列改 2×2（390px 下每卡触控面翻倍）。三页共用品牌块抽为新组件 `NlAuthBrand`（心形渐变 logo 单一来源；默认标题用 `<p>`，页面级 h1 留给壳顶栏 / 登录页插槽）。桌面面板渐变用 `--nl-primary-dark → --nl-primary` 加深版并配纯白文字（官方渐变 `#3d7ede` 浅端压不住 13–16px 文字的 4.5:1）；未选中的角色卡补浅边框修边界；桌面免责文案放宽到一行。e2e 依赖的类名（`.login__title` / `.login__rolecard` ×4 / `.login__captcha-img` / `.login__submit` / `.login__row` / `.login__footer-tip`）与三个 placeholder 全部保留，`01-auth` / `25-elderly-buttons` / `auth.setup` 零改动实跑 30 用例通过。断点与 `useDevice` 的 `MOBILE_QUERY`（max-width: 767px）、`NlDesktopShell` 激活点同源（768px）。
+
 ---
 
 ## [V6.0] · 2026-11-27 · 产品反馈通道 / 评价公信力收口 / 健壮性加固
