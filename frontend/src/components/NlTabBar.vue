@@ -93,16 +93,38 @@ function pick(key) {
 
   &__icon {
     display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    /* 固定 18×18：未读角标（el-badge 包在图标外）必须绝对定位在盒内，
+       否则它自带的行高会把「消息」标签往下顶 —— 规范 §5.2/§9 明确要求
+       「红点绝对定位，不得撑高或挤偏标签」，§9 还把这条列为待修项。 */
+    height: 18px;
 
     :deep(svg) {
       width: 18px;
       height: 18px;
+    }
+
+    :deep(.el-badge) {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 18px;
+      line-height: 0;
+    }
+
+    :deep(.el-badge__content) {
+      top: -3px;
+      right: -7px;
+      transform: none;
+      pointer-events: none;
     }
   }
 
   &__label {
     font-size: var(--nl-font-micro);
     font-weight: 500;
+    line-height: var(--nl-lh-micro);
     letter-spacing: 0.5px;
   }
 }

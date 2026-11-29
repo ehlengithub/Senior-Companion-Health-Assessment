@@ -1,9 +1,12 @@
 <script setup>
 /**
- * NlCard · 通用卡片（docs/design/design.md §3.2）
+ * NlCard · 通用卡片（《设计定位》v1.0 §4）
  *
- * 视觉公式：白底 + 1px --nl-border + radius 14 + padding 16 + 内部 gap 12（无投影，靠边框分层）
+ * 视觉公式：白底 + 1px --nl-border + radius 12 + padding 16 + 内部 gap 12（无投影，靠边框分层）
  * 禁止：再嵌套投影卡片（层级最多 2 层）；禁止跨卡片强投影
+ *
+ * 说明：本组件所有视觉值都取自令牌（--nl-radius-card / --nl-border / --nl-bg-card /
+ * --nl-font-caption），因此 §4 的圆角与阴影调整会自动生效，组件本身无需改动。
  */
 defineProps({
   /** 标题（左对齐，可省） */
