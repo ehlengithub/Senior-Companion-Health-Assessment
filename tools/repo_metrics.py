@@ -178,9 +178,15 @@ def main() -> int:
 
     # ---- 前端 ----
     routes = len(re.findall(r"\bpath:", ROUTES_JS.read_text(encoding="utf-8")))
+    # ⚠️ **必须把 .mjs 一起数**：vitest 的 include 是
+    #   `src/**/__tests__/**/*.{test,spec}.{js,mjs}` —— 只认 .js 会漏掉一批文件，
+    #   实测 2026-11-29 少算了 12 个（33 个文件里 12 个是 .mjs）。
+    #   口径必须与 `pnpm exec vitest list --filesOnly` 对得上，否则报出去的数字是错的。
     unit_files = sum(
         1 for p in (ROOT / "frontend" / "src").rglob("*")
-        if p.suffix == ".js" and (p.name.endswith(".test.js") or p.name.endswith(".spec.js"))
+        if p.suffix in (".js", ".mjs")
+        and (p.name.endswith(".test.js") or p.name.endswith(".test.mjs")
+             or p.name.endswith(".spec.js") or p.name.endswith(".spec.mjs"))
     )
     specs = sum(1 for _ in SPECS_DIR.rglob("*.spec.js"))
     static_tests = count_in_files(SPECS_DIR, r"^\s*test\(", glob_pattern="*.spec.js")
