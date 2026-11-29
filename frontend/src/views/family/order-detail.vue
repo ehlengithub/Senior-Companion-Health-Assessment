@@ -36,7 +36,7 @@
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { NlPageShell, NlCard, NlStatusChip, NlTimeline, NlAvatar, NlNoticeBar, NlSkeleton, NlEmpty, NlMapPanel } from '@/components'
+import { NlPageShell, NlCard, NlStatusChip, NlTimeline, NlReceiptCard, NlAvatar, NlNoticeBar, NlSkeleton, NlEmpty, NlMapPanel } from '@/components'
 import OrderFeeItems from '@/components/OrderFeeItems.vue'
 import {
   getOrder, getOrderTimeline, getOrderFulfillment, cancelOrder, urgeOrder, recommendCompanions
@@ -862,6 +862,19 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </NlCard>
+
+      <!-- 就诊小结：§5.3 的票据式凭证卡（编号 + 虚线撕口 + 时间戳 + 审计标记）。
+           §1.1 原则二要求「关键节点带时间戳、编号、操作人」，这三样都在这里。 -->
+      <NlReceiptCard
+        v-if="order.serviceSummary"
+        :no="order.orderNo"
+        title="就诊小结"
+        :time="formatDateTime(order.finishTime)"
+        :operator="order.companionName ? `${order.companionName} 记录` : ''"
+        :marks="['不可撤销']"
+      >
+        {{ order.serviceSummary }}
+      </NlReceiptCard>
 
       <!-- 订单信息 -->
       <NlCard title="订单信息" plain>
