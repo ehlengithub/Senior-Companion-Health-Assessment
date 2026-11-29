@@ -32,8 +32,14 @@ function handleBack() {
         <path d="M15 6l-6 6 6 6" />
       </svg>
     </button>
-    <span v-else class="nl-navbar__placeholder" />
-
+    <!--
+      没有返回按钮时**不放占位块**。
+      原因有两条：
+        ① 《设计定位》v1.0 §5.2 要求「标题左对齐，左右边距 16」——占位块会把
+           标题推到 gutter+48+gap = 72px，根本不是左对齐；
+        ② 大字模式下标题 30px × 4 字需 120px，实测只剩 103px 被截成「银龄…」，
+           而 §3.2 硬约束是「大字模式不得出现文字截断」。省掉这 56px 正好够用。
+    -->
     <h1 class="nl-navbar__title nl-h1">{{ title }}</h1>
 
     <div v-if="$slots.right" class="nl-navbar__right">

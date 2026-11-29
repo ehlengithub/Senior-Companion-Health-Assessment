@@ -49,7 +49,7 @@ guardComponentApi('NlSkeleton', { props: ['count', 'height', 'card'] }, useAttrs
     background: linear-gradient(
       90deg,
       var(--nl-bg-sunken) 0%,
-      #eef2f7 50%,
+      var(--nl-skeleton-shine) 50%,
       var(--nl-bg-sunken) 100%
     );
     background-size: 200% 100%;

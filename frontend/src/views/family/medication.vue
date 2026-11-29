@@ -23,7 +23,7 @@
  *   - 计划「结束日期」为空表示长期；frequency 为整数，timePoints 为 HH:mm 字符串数组
  *   - 日历响应为「区间元信息 + summary + days[]」，不是扁平数组；days 只含有任务的日期
  */
-import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   NlPageShell, NlAppTabBar, NlCard, NlStatusChip, NlComplianceBar, NlNoticeBar, NlEmpty, NlSkeleton
@@ -373,6 +373,95 @@ async function confirmTaken(m) {
   }
 }
 
+/* ==========================================================================
+ * 漏服三级触达（《设计定位》v1.0 §5.3）
+ * --------------------------------------------------------------------------
+ * 规范：一级蓝色浅底（提醒老人）／二级琥珀浅底（再次提醒并通知家属）／
+ *       三级红色浅底 + 图标（升级通知并留痕），且「文案 / 颜色 / 图标必须成套」。
+ *
+ * 阈值**与后端 ReminderLevelPolicy 同源**，不自造一套：
+ *   LEVEL_1_AFTER = 30min（通知家属）   LEVEL_2_AFTER = 2h（通知陪诊员）
+ *   LEVEL_3_AFTER = 24h（通知管理员）
+ * 按规范的语义映射为：<30min → 一级（只提醒老人）；
+ * ≥30min → 二级（家属被通知）；≥2h 或已判漏服 → 三级（已升级并留痕）。
+ *
+ * ⚠️ 后端 medication_task 表里有权威的 notify_level 列（V11），但
+ *    MedicationTaskVO 目前没有透出这个字段。所以这里按同一套阈值**推导**，
+ *    属于过渡实现：VO 一旦暴露 notifyLevel，应改为直接读后端值、这里的
+ *    时间判断降级为兜底。已记入待办。
+ * ========================================================================== */
+const LEVEL2_AFTER_MINUTES = 30 // = ReminderLevelPolicy.LEVEL_1_AFTER
+const LEVEL3_AFTER_MINUTES = 120 // = ReminderLevelPolicy.LEVEL_2_AFTER
+const SNOOZE_MINUTES = 10
+
+/** 每分钟推一次，让「逾期多久」与「稍后是否到期」随时间自动收敛，不必刷新页面 */
+const nowTick = ref(Date.now())
+let tickTimer = null
+
+/**
+ * 三级触达的成套文案。
+ *
+ * ⚠️ 三级有**两种成因**，文案必须分开，否则会和状态 Chip 打架：
+ *   ① 后端已判定漏服（status=MISSED）→ 说「已判定漏服」；
+ *   ② 只是长时间未确认、还没被判漏服 → 说「长时间未确认」。
+ * 早先统一写成「已升级为漏服」，会出现「待服」Chip 配「已判漏服」横幅的矛盾。
+ */
+const REMIND_LEVELS = {
+  1: { title: '该服药了', desc: '到时间了，记得提醒老人服药' },
+  2: { title: '还未确认服药', desc: '已超过计划时间 30 分钟，家属已收到提醒' },
+}
+
+function remindText(m) {
+  if (remindLevel(m) !== 3) return REMIND_LEVELS[remindLevel(m)] || REMIND_LEVELS[1]
+  const judgedMissed = m.status === 'MISSED' || m.wasMissed
+  return judgedMissed
+    ? { title: '已判定漏服', desc: '系统已升级通知并留痕，请尽快联系老人核实' }
+    : { title: '长时间未确认', desc: '已超 2 小时未确认，已升级通知家属与陪诊员' }
+}
+
+/** 计算触达等级：0 = 无需提示（已服） */
+function remindLevel(m) {
+  if (!m) return 0
+  if (m.status === 'TAKEN') return 0
+  // 后端已判定漏服的，直接三级（这是权威事实，不靠时间推算）
+  if (m.status === 'MISSED' || m.wasMissed) return 3
+  const planned = m.planTime ? new Date(String(m.planTime).replace(' ', 'T')).getTime() : NaN
+  if (Number.isNaN(planned)) return 1
+  const overdueMin = (nowTick.value - planned) / 60000
+  if (overdueMin >= LEVEL3_AFTER_MINUTES) return 3
+  if (overdueMin >= LEVEL2_AFTER_MINUTES) return 2
+  return 1
+}
+
+/* 「稍后」：本地推迟 10 分钟。期间收起两个按钮、只留一句说明，避免反复打扰。
+   纯前端状态 —— 后端没有 snooze 接口，刷新页面即失效，这一点在按钮提示里讲明。 */
+const snoozedUntil = ref({})
+const snoozeTick = ref(0)
+
+function snooze(m) {
+  snoozedUntil.value = { ...snoozedUntil.value, [m.id]: Date.now() + SNOOZE_MINUTES * 60000 }
+  snoozeTick.value = Date.now()
+  ElMessage.info(`已推迟 ${SNOOZE_MINUTES} 分钟提醒`)
+}
+
+function isSnoozed(m) {
+  void snoozeTick.value // 建立响应式依赖：时间到点后模板能重算
+  const until = snoozedUntil.value[m.id]
+  return !!until && until > Date.now()
+}
+
+onMounted(() => {
+  tickTimer = setInterval(() => {
+    nowTick.value = Date.now()
+    snoozeTick.value = Date.now()
+  }, 60000)
+})
+
+onBeforeUnmount(() => {
+  if (tickTimer) clearInterval(tickTimer)
+  tickTimer = null
+})
+
 /* ====== 计划：停用（保留历史服药记录） ====== */
 async function disablePlan(p) {
   // confirmThen 把「用户是否点了确认」变成布尔：取消时静默返回 false，不发请求
@@ -692,30 +781,64 @@ onMounted(async () => {
                 {{ m.dosage }} · {{ m.mealRelationLabel || labelOf(MEAL_RELATION_TEXT, m.mealRelation) }}<template v-if="m.planTime"> · {{ formatTime(m.planTime) }}</template>
               </div>
             </div>
+            <!-- 保留 main 的「补记」文案（漏服后补记 ≠ 普通已服），
+                 但去掉 :dot —— 本分支的 Chip 已改为前置状态图标，dot 会顶掉图标 -->
             <NlStatusChip
               scope="task"
               :status="m.status"
               :text="m.wasMissed && m.status === 'TAKEN' ? '补记' : m.statusLabel"
-              :dot="m.status !== 'TAKEN'"
             />
           </div>
+
+          <!-- 漏服三级触达（§5.3）：颜色 + 图标 + 文案成套，三者都随等级切换 -->
+          <p
+            v-if="remindLevel(m)"
+            :class="['med-banner', `is-lv${remindLevel(m)}`]"
+            role="status"
+          >
+            <svg class="med-banner__icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <template v-if="remindLevel(m) === 3">
+                <path d="M8 2.2l5.6 9.8H2.4L8 2.2z" />
+                <path d="M8 6.4v2.4" />
+                <circle cx="8" cy="10.6" r="0.7" fill="currentColor" stroke="none" />
+              </template>
+              <template v-else-if="remindLevel(m) === 2">
+                <circle cx="8" cy="8" r="6.2" />
+                <path d="M8 4.6v3.9" />
+                <circle cx="8" cy="11.2" r="0.7" fill="currentColor" stroke="none" />
+              </template>
+              <template v-else>
+                <path d="M4.2 6.5a3.8 3.8 0 117.6 0c0 2.4.9 3.4.9 3.4H3.3s.9-1 .9-3.4z" />
+                <path d="M6.6 12.4a1.5 1.5 0 002.8 0" />
+              </template>
+            </svg>
+            <span class="med-banner__text">
+              <strong>{{ remindText(m).title }}</strong>
+              {{ remindText(m).desc }}
+            </span>
+          </p>
           <p v-if="m.confirmRemark" class="nl-caption nl-text-muted med-item__desc">备注：{{ m.confirmRemark }}</p>
           <div class="med-item__row">
             <span v-if="m.status === 'TAKEN'" class="nl-caption nl-text-muted">
               {{ formatTime(m.confirmTime) }}<template v-if="m.confirmByName"> · {{ m.confirmByName }}</template>
             </span>
+            <span v-else-if="isSnoozed(m)" class="nl-caption nl-text-muted">
+              已稍后，{{ SNOOZE_MINUTES }} 分钟内不再提醒
+            </span>
             <span v-else></span>
             <div class="med-item__act">
-              <el-button
-                v-if="m.status !== 'TAKEN'"
-                type="primary"
-                round
-                size="small"
-                :loading="confirmingId === m.id"
-                @click="confirmTaken(m)"
-              >
-                确认已服
-              </el-button>
+              <template v-if="m.status !== 'TAKEN' && !isSnoozed(m)">
+                <el-button round size="small" @click="snooze(m)">稍后</el-button>
+                <el-button
+                  type="primary"
+                  round
+                  size="small"
+                  :loading="confirmingId === m.id"
+                  @click="confirmTaken(m)"
+                >
+                  已服药
+                </el-button>
+              </template>
             </div>
           </div>
         </li>
@@ -1144,6 +1267,47 @@ onMounted(async () => {
   &__act {
     display: flex;
     gap: 6px;
+  }
+}
+
+/* 漏服三级触达（§5.3）：一级蓝 / 二级琥珀 / 三级红 + 图标，
+   三档的底色、文字色、图标形状一一配套，不允许只换颜色不换图标。 */
+.med-banner {
+  display: flex;
+  gap: var(--nl-space-2);
+  align-items: flex-start;
+  padding: var(--nl-space-2) var(--nl-space-3);
+  margin: var(--nl-space-2) 0 0;
+  font-size: var(--nl-font-caption);
+  line-height: var(--nl-lh-caption);
+  border-radius: var(--nl-radius-sm);
+
+  &__icon {
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  &__text {
+    min-width: 0;
+
+    strong {
+      font-weight: 600;
+    }
+  }
+
+  &.is-lv1 {
+    color: var(--nl-state-active);
+    background: var(--nl-state-active-bg);
+  }
+
+  &.is-lv2 {
+    color: var(--nl-state-warn);
+    background: var(--nl-state-warn-bg);
+  }
+
+  &.is-lv3 {
+    color: var(--nl-state-danger);
+    background: var(--nl-state-danger-bg);
   }
 }
 

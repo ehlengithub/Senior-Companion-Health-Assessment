@@ -12,43 +12,87 @@
 // 新增断点请同步改两边。详见 _breakpoints.scss 头部注释。
 @forward 'breakpoints';
 
-// -------------------- 品牌色 --------------------
-$nl-primary: #1d6ff2; // 主色：医疗蓝
-$nl-primary-dark: #1557c8; // 按压态 / 老人模式主色
-$nl-primary-light: #e8f1fe; // 浅蓝底
-$nl-primary-ghost: #f4f8ff; // 极浅蓝底
-$nl-primary-gradient: linear-gradient(135deg, #3d8bff 0%, #1d6ff2 100%);
+// -------------------- 品牌色（《设计定位》v1.0 §2.1） --------------------
+// 主色默认取「家属端」——家属端是使用频率最高、且是四端里唯一的「下单方」，
+// 用它做主色兜底，其它三端由 index.scss 的 [data-role] 覆盖。
+$nl-primary: #1f5fbf; // 主色：可信蓝（白底 6.09:1，白字其上同值）
+$nl-primary-dark: #174a96; // 按压态
+$nl-primary-light: #e8f0fc; // 主色浅底 / 图标底板
+$nl-primary-ghost: #f5f8fe; // 极浅蓝底
+$nl-primary-gradient: linear-gradient(135deg, #3d7ede 0%, #1f5fbf 100%);
 
-$nl-accent: #c94f4f; // 强调色（保留，做大病历提示等极个别场景）
+// 四端角色主色：同一个语义令牌在不同角色下取不同值。
+// 取值依据《设计定位》§2.1；四色作「白底文字」与「白字底色」均 ≥4.5:1（已实测）。
+$nl-elder: #b45309; // 老人端（白底 5.02:1）
+$nl-elder-light: #fef3e7; // 老人端浅底（B45309 在其上 4.59:1）
+$nl-elder-accent: #e8872b; // 仅大面积装饰/图标填充，不作小字
+$nl-companion: #0f7b5f; // 陪诊员端（白底 5.23:1）
+$nl-companion-light: #e5f5ef; // 陪诊员浅底（0F7B5F 在其上 4.64:1）
+$nl-admin: #3a4256; // 管理员端（白底 10.03:1）
+$nl-admin-light: #eceef4; // 管理员浅底
 
-// -------------------- 中性色 --------------------
-$nl-bg: #f4f7fb; // 页面底色
+$nl-accent: #c62828; // 强调色（病历级提示等极个别场景）
+
+// -------------------- 中性色（§2.2） --------------------
+// 全部按「白底 ≥4.5:1」复核过；text-disabled 例外（2.54:1），规范限定它只能用于禁用态。
+$nl-bg: #f6f8fb; // 页面底色
 $nl-bg-card: #ffffff; // 卡片
-$nl-bg-sunken: #f8fafd; // 输入框底
-$nl-bg-mask: rgba(17, 26, 41, 0.45); // 遮罩
+$nl-bg-sunken: #f8fafc; // 输入框底 / 内嵌区块
+$nl-bg-mask: rgba(27, 35, 48, 0.45); // 遮罩
 
-$nl-border: #e7edf5;
-$nl-border-strong: #d5dfec;
-$nl-divider: #eff3f8;
+$nl-border: #e3e8ef;
+$nl-border-strong: #cfd6e0;
+$nl-divider: #eef1f6;
 
-$nl-text-1: #17202f; // 主文（对比度 14.8:1）
-$nl-text-2: #5b6b84; // 次要（对比度 5.6:1）
-$nl-text-3: #93a1b5; // 弱化 / 占位 / 禁用
+$nl-text-1: #1b2330; // 主文（白底 15.79:1）
+$nl-text-2: #4b5565; // 次要（白底 7.54:1）
+$nl-text-3: #6b7587; // 弱化（白底 4.65:1）—— 旧值 #93a1b5 只有 2.62:1，不可再用作正文
+$nl-text-disabled: #9aa3b2; // 仅禁用态（2.54:1，规范允许）
 $nl-text-inverse: #ffffff;
-$nl-text-link: #1d6ff2;
+$nl-text-link: #1f5fbf;
 
-// -------------------- 语义色 --------------------
-$nl-success: #17b26a;
-$nl-success-bg: #e7f8f0;
-$nl-warning: #f79009;
-$nl-warning-bg: #fef3e2;
-$nl-danger: #f04438;
-$nl-danger-bg: #feeceb;
-$nl-info: #1d6ff2;
-$nl-info-bg: #e8f1fe;
-$nl-purple: #7a5af8;
+// -------------------- 状态色（§2.3，四端全局统一） --------------------
+// 规范要求同一状态在订单 / 用药 / 消息三处颜色一致，故这组值**不许在业务组件里另配**。
+// 每个值都同时满足「置于自身浅底 ≥4.5:1」与「置于白底 ≥4.5:1」。
+$nl-state-pending: #4b5565; // 待处理 / 待接单
+$nl-state-pending-bg: #eef1f6;
+$nl-state-active: #1f5fbf; // 进行中
+$nl-state-active-bg: #e8f0fc;
+$nl-state-done: #0f7b5f; // 已完成 / 已打卡 / 已服药
+$nl-state-done-bg: #e5f5ef;
+$nl-state-warn: #8a5a00; // 待核对 / 需关注
+$nl-state-warn-bg: #fff4e0;
+$nl-state-danger: #c62828; // 异常 / 漏服三级 / 失败
+$nl-state-danger-bg: #fdecec;
+$nl-state-neutral: #4b5565; // 中性提示 / 助手兜底
+$nl-state-neutral-bg: #f1f3f7;
+// 进行中节点的外发光环（时间轴「空心加光环」）。固定 rgba 而非 color-mix：
+// 状态色不随角色变，环色也必须跟着不变，否则四端的光环深浅不一。
+$nl-state-active-ring: rgba(31, 95, 191, 0.12);
+$nl-state-active-ring-fade: rgba(31, 95, 191, 0);
+
+// 旧语义色名映射到新状态色，保证既有组件不改名也能跟着换色
+$nl-success: $nl-state-done;
+$nl-success-bg: $nl-state-done-bg;
+$nl-warning: $nl-state-warn;
+$nl-warning-bg: $nl-state-warn-bg;
+$nl-danger: $nl-state-danger;
+$nl-danger-bg: $nl-state-danger-bg;
+$nl-info: $nl-state-active;
+$nl-info-bg: $nl-state-active-bg;
+$nl-purple: #5b3fd6;
 $nl-purple-bg: #f0edfe;
-$nl-neutral-chip: #f1f4f9;
+$nl-neutral-chip: $nl-state-neutral-bg;
+
+// -------------------- 装饰性中性色（§4 / §11.1 令牌化补漏） --------------------
+// 彩色底（主色渐变表头）上的连接状态点：这里的底色本身很暗，状态色令牌
+// （#0F7B5F 等）放上去会糊成一团，故单独给一档浅色调。它们只表达「通/等/断」，
+// 不承载业务状态语义，因此不进 §2.3 的状态色体系。
+$nl-dot-on-dark-ok: #7ef0b0;
+$nl-dot-on-dark-warn: #ffe08a;
+$nl-dot-on-dark-bad: #ffc2bd;
+// 骨架屏高光：比 --nl-bg-sunken 亮一档，形成流光
+$nl-skeleton-shine: #eef2f7;
 
 // -------------------- 排行榜奖牌色（R2 新增） --------------------
 // 为什么单列一组：陪诊员排行前三名的徽章底色。它们是**装饰性识别**，
@@ -68,12 +112,12 @@ $nl-rank-3: #d78a4e; // 铜
 // 所以「当文字用」一律走下面这组，原色保持不变继续供装饰性场景使用。
 // 每个值都同时满足：放在自身浅底上 ≥4.5:1（正文 AA），放在白底上也 ≥4.5:1
 // （很多 chip 并不在自己的浅色底上，而是浮在白色卡片里）。
-$nl-primary-text: #1557c8; // on #f4f8ff = 6.11:1 | on #fff = 6.50:1
-$nl-success-text: #0a7a46; // on #e7f8f0 = 4.91:1 | on #fff = 5.41:1
-$nl-warning-text: #9a5300; // on #fef3e2 = 5.30:1 | on #fff = 5.82:1
-$nl-danger-text:  #c23227; // on #feeceb = 4.87:1 | on #fff = 5.56:1
-$nl-info-text:    #1557c8; // on #e8f1fe = 5.71:1 | on #fff = 6.50:1
-$nl-purple-text:  #5b32d6; // on #f0edfe = 6.35:1 | on #fff = 7.31:1
+$nl-primary-text: $nl-primary; // 四端主色本身在其浅底/白底均 ≥4.5:1，无需再压暗
+$nl-success-text: $nl-state-done; // on #e5f5ef = 4.64:1 | on #fff = 5.23:1
+$nl-warning-text: $nl-state-warn; // on #fff4e0 = 5.44:1 | on #fff = 5.93:1
+$nl-danger-text: $nl-state-danger; // on #fdecec = 4.92:1 | on #fff = 5.62:1
+$nl-info-text: $nl-state-active; // on #e8f0fc = 5.31:1 | on #fff = 6.09:1
+$nl-purple-text: #5b32d6; // on #f0edfe = 6.35:1 | on #fff = 7.31:1
 
 // -------------------- 间距（4 的倍数） --------------------
 $nl-space-1: 4px;
@@ -84,39 +128,58 @@ $nl-space-5: 20px;
 $nl-space-6: 24px;
 $nl-space-8: 32px;
 
-// -------------------- 圆角 --------------------
-$nl-radius-card: 14px;
+// -------------------- 圆角（§4） --------------------
+// 小元素（标签、输入框）8；卡片、按钮 12；底部弹层、大卡片 16；胶囊、头像 999。
+$nl-radius-sm: 8px;
+$nl-radius-card: 12px;
 $nl-radius-btn: 12px;
-$nl-radius-chip: 6px;
-$nl-radius-input: 12px;
+$nl-radius-chip: 8px;
+$nl-radius-input: 8px;
+$nl-radius-sheet: 16px;
 $nl-radius-pill: 999px;
 
-// -------------------- 阴影（仅三档） --------------------
-$nl-shadow-card: 0 2px 8px rgba(23, 43, 77, 0.06);
-$nl-shadow-hover: 0 6px 16px rgba(23, 43, 77, 0.08);
-$nl-shadow-float: 0 8px 24px rgba(23, 43, 77, 0.12);
+// -------------------- 阴影（§4，仅两档） --------------------
+$nl-shadow-card: 0 1px 3px rgba(27, 35, 48, 0.06); // elevation-1：卡片
+$nl-shadow-hover: 0 2px 6px rgba(27, 35, 48, 0.08);
+$nl-shadow-float: 0 4px 12px rgba(27, 35, 48, 0.1); // elevation-2：弹层 / 悬浮栏
 
-// -------------------- 字号阶梯（设计令牌） --------------------
-$nl-font-cn: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-$nl-font-num: 'Inter', 'SF Pro', system-ui, sans-serif;
+// -------------------- 字号阶梯（§3.1） --------------------
+// 字体栈按规范排序；末尾补 'Microsoft YaHei' 作为 Windows 兜底 ——
+// 前三个字体在 Windows 上通常都没有，不留兜底会落到系统默认无衬线，中文观感更差。
+$nl-font-cn: 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+$nl-font-num: 'Inter', 'SF Pro', 'PingFang SC', system-ui, sans-serif;
 
-// 7 级字阶
-$nl-font-display: 30px; // 收入 / 评分大数字
+// 7 级字阶（Display / H1 / H2 / Body-Strong / Body / Caption / Tab-Label）
+// 规范硬约束：正文字号不小于 16，辅助字号不小于 13。
+$nl-font-display: 28px; // 页面大标题、关键数字
 $nl-font-h1: 22px; // 全站唯一页面标题
-$nl-font-h2: 18px; // 卡片标题
-$nl-font-h3: 16px; // 列表主文
-$nl-font-body: 14px; // 正文
-$nl-font-caption: 12px; // 辅助信息
-$nl-font-micro: 10px; // Tab Bar 标签
+$nl-font-h2: 18px; // 卡片标题、分组标题
+$nl-font-h3: 16px; // 列表主文 / 强调正文（= Body-Strong）
+$nl-font-body: 16px; // 正文（最小正文字号）
+$nl-font-caption: 13px; // 辅助说明、时间戳（最小字号）
+$nl-font-micro: 12px; // 底部导航标签（唯一允许 12 的位置）
 
-// 行高
-$nl-lh-display: 38px;
+// 行高（严格照 §3.1 的 字号/行高 配对）
+$nl-lh-display: 36px;
 $nl-lh-h1: 30px;
 $nl-lh-h2: 26px;
 $nl-lh-h3: 24px;
-$nl-lh-body: 22px;
-$nl-lh-caption: 18px;
-$nl-lh-micro: 14px;
+$nl-lh-body: 24px;
+$nl-lh-caption: 20px;
+$nl-lh-micro: 16px;
+
+// -------------------- 大字模式字阶（§3.2） --------------------
+// 老人端默认、其他端可开启；由 elderly.scss 绑定到 --nl-font-* 上。
+$nl-font-h1-elderly: 30px;
+$nl-lh-h1-elderly: 40px;
+$nl-font-h2-elderly: 24px;
+$nl-lh-h2-elderly: 34px;
+$nl-font-body-elderly: 20px;
+$nl-lh-body-elderly: 30px;
+$nl-font-caption-elderly: 16px;
+$nl-lh-caption-elderly: 24px;
+$nl-font-btn-elderly: 22px;
+$nl-lh-btn-elderly: 30px;
 
 // -------------------- 尺寸硬约束 --------------------
 $nl-statusbar-height: 62px; // 状态栏
