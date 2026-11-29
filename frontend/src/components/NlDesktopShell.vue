@@ -271,6 +271,18 @@ function goBack() {
   .nl-desktop-shell .nl-desktop-shell__content {
     flex-flow: row wrap;
     max-width: $nl-desktop-content-wide;
+    /*
+     * 行不拉伸（2026-11-29 修复「选中胶囊突变」）：
+     * 内容区带 min-height: calc(100vh - 64px)，页面内容不满一屏时
+     * （典型：陪诊员「我的订单」筛到只剩 1 单），多行 flex 默认的
+     * align-content: normal(=stretch) 会把剩余高度均分给每一行，
+     * 行内子元素再被 align-items 拉伸到行高 —— 筛选条里的胶囊
+     * （min-height 44px）被拉成 90~200px 的「高个子胶囊」，
+     * 看起来像选中态换了形状，实为布局拉伸。
+     * flex-start 让行保持内容高、剩余空间留白在底部；
+     * 同排 .nl-card 等高（align-items: stretch）不受影响。
+     */
+    align-content: flex-start;
 
     > * {
       flex: 1 1 100%;
