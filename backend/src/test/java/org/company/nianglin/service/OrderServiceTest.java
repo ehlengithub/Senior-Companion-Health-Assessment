@@ -275,6 +275,18 @@ class OrderServiceTest {
         assertNotNull(saved.getOrderNo());
         assertTrue(saved.getOrderNo().matches("^NL\\d{8}\\d{6}$"),
                 "订单号格式应为 NL + yyyyMMdd + 6 位序列，实际：" + saved.getOrderNo());
+        // 订单号契约 = NL + yyyyMMdd + 6 位当日序列。这里把两半都钉住：
+        //   日期段 —— 必须是下单当天（容 ±1 天：下单正好跨午夜零点时两个候选都合法）；
+        //   序列段 —— 必须是本次发号拿到的序号（夹具里 INCR 返回 7 → 000007），
+        //              同时也钉住了零填充宽度（6 位）。
+        //
+        // 日期段这条看着“恒真”（生产代码就是取 LocalDate.now()），但它的价值在于：
+        // 一旦有人为了“修好”某条测试而把 nextOrderNo 的日期**写死**，
+        // 这里会当场报警，而不是等到订单号跨期才被业务发现。
+        assertTrue(orderNoDayOffsetIsAcceptable(saved.getOrderNo()),
+                "订单号日期段应与当天（±1 天）一致，实际：" + saved.getOrderNo());
+        assertTrue(saved.getOrderNo().endsWith("000007"),
+                "订单号序列段应为本次发号拿到的序号 7，实际：" + saved.getOrderNo());
         assertEquals(OrderStatus.PENDING.name(), result.getStatus());
         assertEquals("待接单", result.getStatusLabel());
 
@@ -1083,6 +1095,27 @@ class OrderServiceTest {
         ArgumentCaptor<CompanionOrder> captor = ArgumentCaptor.forClass(CompanionOrder.class);
         verify(orderMapper).insert(captor.capture());
         return captor.getValue();
+    }
+
+    /**
+     * 订单号的日期段是否落在「今天 ±1 天」内。
+     *
+     * <p>订单号格式是 {@code NL + yyyyMMdd + 6 位当日序列}，日期段取生成那一刻的
+     * {@code LocalDate.now()}。测试夹具一旦把日期写死，隔天就会与新生成的号对不上 ——
+     * 这类「日期炸弹」必须在当场就被看见。</p>
+     *
+     * <p>容忍 ±1 天：下单正好落在午夜零点两侧时，「生成当天」本来就有两个候选，
+     * 断言不该把正常的零点窗口误判成缺陷。</p>
+     */
+    private boolean orderNoDayOffsetIsAcceptable(String orderNo) {
+        if (orderNo == null || orderNo.length() < 10) {
+            return false;
+        }
+        String day = orderNo.substring(2, 10);
+        LocalDate today = LocalDate.now();
+        return day.equals(today.toString().replace("-", ""))
+                || day.equals(today.minusDays(1).toString().replace("-", ""))
+                || day.equals(today.plusDays(1).toString().replace("-", ""));
     }
 
     /**

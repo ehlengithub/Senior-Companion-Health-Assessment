@@ -36,6 +36,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.time.LocalDateTime;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -136,16 +137,28 @@ class OrderIdempotencyTest {
     @DisplayName("幂等 · 同一幂等键二次下单：返回同一笔订单，不产生第二笔")
     void sameKeyShouldReturnSameOrder() {
         given(elderService.requireAccessible(ELDER_ID)).willReturn(elderProfile());
+        // 第一次落库的那一行：mock 插入时把它捕获下来。
+        //
+        // ⚠️ 为什么不能另造一条假数据返回给 selectById：
+        //   订单号由 OrderServiceImpl#nextOrderNo 按「当天日期 + 当日序列」生成
+        //   （NL + yyyyMMdd + 6 位）。夹具里写死一个日期的订单号（如 NL20261128000001），
+        //   一到第二天就跟新生成的号对不上，断言必红 —— 这是一条**日期炸弹**，
+        //   2026-11-29 就因此把 CI 的 mvn verify 打红了。
+        //   生产代码本身没问题（幂等命中缓存后读回的就是库里的同一行），
+        //   问题在夹具自造了「一条不存在的另一行」。
+        AtomicReference<CompanionOrder> inserted = new AtomicReference<>();
         given(orderMapper.insert(any(CompanionOrder.class))).willAnswer(inv -> {
             CompanionOrder order = inv.getArgument(0);
             order.setId(ORDER_ID);
+            inserted.set(order);
             return 1;
         });
         // 第一次抢到锁，第二次没抢到
         given(valueOps.setIfAbsent(anyString(), anyString(), any())).willReturn(true, false);
         // 第二次读结果缓存 → 命中第一次那笔
         given(valueOps.get(anyString())).willReturn(String.valueOf(ORDER_ID));
-        given(orderMapper.selectById(ORDER_ID)).willReturn(order());
+        // 命中后回查库：返回的就是第一次插入的那一行（lazy 求值，此时已捕获）
+        given(orderMapper.selectById(ORDER_ID)).willAnswer(inv -> inserted.get());
 
         OrderCreateResultVO first = orderService.create(createDto(), KEY);
         OrderCreateResultVO second = orderService.create(createDto(), KEY);
@@ -153,7 +166,8 @@ class OrderIdempotencyTest {
         assertEquals(ORDER_ID, first.getOrderId());
         assertEquals(first.getOrderId(), second.getOrderId(),
                 "同一幂等键必须返回同一笔订单，而不是又建一笔");
-        assertEquals(first.getOrderNo(), second.getOrderNo());
+        assertEquals(first.getOrderNo(), second.getOrderNo(),
+                "命中幂等缓存后返回的必须是同一笔订单的订单号");
         verify(orderMapper, times(1)).insert(any(CompanionOrder.class));
     }
 
@@ -229,16 +243,6 @@ class OrderIdempotencyTest {
         elder.setId(ELDER_ID);
         elder.setName("张*明");
         return elder;
-    }
-
-    private CompanionOrder order() {
-        CompanionOrder order = new CompanionOrder();
-        order.setId(ORDER_ID);
-        order.setOrderNo("NL20261128000001");
-        order.setFamilyId(FAMILY_ID);
-        order.setElderId(ELDER_ID);
-        order.setStatus("PENDING");
-        return order;
     }
 
     private OrderCreateDTO createDto() {
