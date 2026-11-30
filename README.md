@@ -100,9 +100,9 @@ Senior Companion Health Assessment/
 | Redis | 5+ | 8.8.0 ✅（服务 Redis） |
 
 > 首次使用请先确认 `C:\Users\wang\.m2\settings.xml` 已配置阿里云镜像，否则依赖下载极慢。
-> Node 下限以 `frontend/package.json` 的 `engines.node` 为准（当前 22.12+）：低于该版本 pnpm 直接拒绝安装；
-> 22.12 是 `@vitejs/plugin-vue@6`（`^20.19.0 || >=22.12.0`）与 `vitest@5.1`（`^22.12.0 || ^24 || >=26`）的共同下限；
-> 18 上 `jsdom` / `undici` 依赖的 `markAsUncloneable` 还不存在，vitest 会在启动期就崩掉。
+> Node 下限以 `frontend/package.json` 的 `engines.node` 为准（当前 22.12+，是 `@vitejs/plugin-vue@6` 与
+> `vitest@5.1` 的共同下限）：低于它 pnpm 直接拒绝安装；Node 18 上 `jsdom` / `undici` 依赖的
+> `markAsUncloneable` 还不存在，vitest 会在启动期崩掉。
 
 ### 数据库准备
 
@@ -117,7 +117,7 @@ mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS nianglin DEFAULT CHARACTER SE
 ### 配置数据库口令（必做，否则启动即 `Access denied`）
 
 `application-dev.yml` 里写的是 `password: ${MYSQL_PASSWORD:CHANGE_ME}` —— `CHANGE_ME`
-只是占位串，**不是合法口令**。不配置直接启动会挂在 datasource 初始化。三选一：
+只是占位串，**不是合法口令**。三选一：
 
 **方式 1 · 环境变量（PowerShell，仅当前窗口有效）**
 
@@ -134,7 +134,7 @@ Copy-Item application-local.yml.example application-local.yml
 # 然后编辑 application-local.yml 填入真实口令
 ```
 
-`application-local.yml` 已被 `.gitignore` 排除（`.gitignore:14` 的 `**/application-local.yml`），
+`application-local.yml` 已被 `.gitignore` 排除（规则 `**/application-local.yml`），
 不会误提交；`.example` 是模板，可以放心入库。
 
 **方式 3 · IDEA**
@@ -215,7 +215,7 @@ python scripts/seed-hall-demo.py --rollback # 回滚到种子基线
 （`OrderAccessMatrixTest.timeShouldUseDocumentedFormat`、
 `OperationsGapRealDbTest.seedDataShouldActuallyContainPendingOrders`）断言的是**种子基线**的
 `visit_time`，演示态会把它们移出断言窗口 → BUILD FAILURE（2 红）。这不是测试不稳，恰恰是测试
-在锁真数据；一句话解释：「演示态与测试态是同一个库的两种合法状态，一条命令来回切」。
+在锁真数据。
 
 **演示前 10 分钟自检顺序**：
 
@@ -223,7 +223,7 @@ python scripts/seed-hall-demo.py --rollback # 回滚到种子基线
 2. 重新应用 `seed-hall-demo.py`（若此前跑过测试回滚了造数）。
 3. 浏览器预登录 4 个角色（`admin` / `fam001` / `comp009` / `elder001`），确认 `/api/health` 返回 `UP`。
 
-**两个已经踩过的坑**：
+**两个踩过的坑**：
 
 1. **Redis 服务壳显示 Running 但进程不存在**。Windows 服务状态不可信，以 `redis-cli ping` 返回 `PONG` 为准；
    对不上时直接起进程：`D:\develop\Redis-8.8.0\redis-server.exe --port 6379 --appendonly no`（后台常驻即可）。
@@ -236,9 +236,9 @@ python scripts/seed-hall-demo.py --rollback # 回滚到种子基线
 **日志轮转与清理指引**：`logback-spring.xml` 已配置滚动（按天 + 50MB 分卷，全量日志保留 30 天 /
 错误日志 60 天 / 总量上限 2GB），不需要手工轮转。`backend/logs/` 偶发膨胀的主因是 **surefire
 fork 与应用共写相对路径 `./logs`**（测试栈帧混进 `nianglin-error.log`，属已知现象、非产品缺陷）。
-演示前若要展示日志目录，可手动清空 `backend/logs/`（**属删除操作，请自行确认后执行**；
+演示前若要展示日志目录，可手动清空 `backend/logs/`（**属删除操作，请自行确认后执行**）。
 另外跑测会在 `sys_login_log` / `sys_file` 两张只增审计表留痕，如需绝对干净可用
-`python tools/e2e/restore_clean_baseline.py` 按种子水位复位，同样是删除操作、执行前先看它的输出计划）。
+`python tools/e2e/restore_clean_baseline.py` 按种子水位复位——同样是删除操作，执行前先看它的输出计划。
 
 ---
 
@@ -256,7 +256,7 @@ fork 与应用共写相对路径 `./logs`**（测试栈帧混进 `nianglin-error
 
 ## 环境变量
 
-V3.7 智能助手涉及的环境变量（**全部可留空**：留空即基础模式，不是错误状态）：
+V3.7 智能助手涉及的环境变量（**全部可留空**，留空不是错误状态；LLM 两项留空即进入基础模式）：
 
 | 变量 | 归属 | 占位值示例 | 说明 |
 |---|---|---|---|
