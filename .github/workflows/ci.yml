@@ -8,8 +8,8 @@
 # 后来新增的检查项（AGENTS.md §0.2 要求「新增检查项时同步改 workflow」）：
 #   · 指标字典人读面↔机器面一致性（metric-dict job）—— V3.6 收口时新增
 #   · 密钥体检（secrets job）—— 规则本体已收敛到 tools/check_secrets.py
-#   · 静态门禁（static-gates job）—— 错误码双向一致（ResultCode ↔ 接口文档总表）
-#     + 文档三项校验（代码围栏成对 / 引用路径真实存在）；规则本体在
+#   · 静态门禁（static-gates job）—— 错误码 / 页面编号 / 角色集合 / 状态色表
+#     四项双向一致 + 文档三项校验（代码围栏成对 / 引用路径真实存在）；规则本体在
 #     tools/ai_flow/gate_check.py，与本地跑的是同一份
 #
 # 为什么需要 service 容器：backend/src/test 下**有** @SpringBootTest（具体处数以
@@ -305,10 +305,10 @@ jobs:
         run: python3 tools/check_metric_dict_parity.py
 
   # ------------------------------------------------------------------ #
-  # 静态门禁 · 错误码一致 + 文档三项校验
+  # 静态门禁 · 四项双向一致 + 文档三项校验
   #
-  # 为什么单开一个 job：这两项是现有五个 job（backend / frontend / secrets /
-  # ai-service / metric-dict）**尚未覆盖**的，分工不重叠 ——
+  # 为什么单开一个 job：这几项在 backend / frontend / secrets / ai-service /
+  # metric-dict / frontend-e2e 六个 job 里都没有覆盖，分工不重叠 ——
   # 密钥体检、FAQ 锚点、指标字典 parity 已经在别的 job 里跑，这里**不重复跑**。
   #
   # ⚠️ **规则本体在 tools/ai_flow/gate_check.py，不要在这里再抄一份。**

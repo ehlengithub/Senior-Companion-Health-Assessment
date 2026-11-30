@@ -20,8 +20,9 @@ if (-not $env:MYSQL_PASSWORD) {
 Add-Result '前置' $true 'MYSQL_PASSWORD 已设置'
 
 # ---- 1. 静态门禁（零依赖，秒级；必须排在最前）----
-# 与 CI 的 secrets / metric-dict / faq / error-codes / page-codes / role-codes /
-# state-colors / md 八个 job **同一套实现**。
+# 与 CI 的 static-gates job **同一套实现**（错误码 / 页面编号 / 角色集合 /
+# 状态色表 / 文档五项）。密钥体检、指标字典 parity、FAQ 锚点虽然也归 gate_check 管，
+# 但在 CI 里各由自己的 job 单独跑，这里一并跑。
 # 以前这里一个都没跑 —— 结果是「本地全绿、CI 红了」，因为 gate_check.py 当时
 # 也只是个旁路脚本（它自己的 docstring 就写着这件事）。接进来后，
 # verify_all 才是真的「本地能复跑 CI」，也才配得上 AGENTS.md §0.2 的那句话。
