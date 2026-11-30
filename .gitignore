@@ -90,6 +90,9 @@ backend/sql/tools/jmeter_fixture_snapshot.json
 .zcodeignore
 # 本地 ticket 草稿 / scratch 笔记（如 .scratch/desktop-adapt-v2/issues/ 的拆卡草稿）
 /.scratch/
+# 仓库根的 pnpm-lock.yaml 是误生成物：根 package.json 只把脚本转发给 frontend/，
+# 真正的 lockfile 是 frontend/pnpm-lock.yaml。两份 lockfile 并存会让依赖解析口径打架。
+/pnpm-lock.yaml
 # E2E 探测产物（含真实 JWT —— 与 backend/sql/tools/jmeter_token.txt 同级红线）
 # ⚠️ reports/ 必须**保持**忽略：tokens.json / storageState 是真实令牌。
 #    tools/e2e/ 的脚本本身已入库，但它们的**产出**永远落在 reports/ 下，两者不要混为一谈。
