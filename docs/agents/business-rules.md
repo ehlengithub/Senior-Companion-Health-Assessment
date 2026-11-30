@@ -105,3 +105,24 @@ PENDING ──► ACCEPTED ──► IN_SERVICE ──► COMPLETED ──► RE
 | 存储 | **V3.8 起可切换**（ADR-0024）：`nianglin.file.provider=oss`（默认）存阿里云 OSS，`local` 存本地磁盘 `./uploads/{yyyyMM}/{uuid}.{ext}`。**两种后端的对外 URL 形状完全一致**（`/uploads/{yyyyMM}/{uuid}.{ext}`），切换不改前端、不改历史数据。OSS 模式对象一律 `private`，`/uploads/**` 由后端 302 到短期签名地址 |
 | 校验 | 必须读文件头（magic bytes）二次确认，**禁止**信任前端传来的 `Content-Type`；50MB 走流式写入（**禁止**整文件 `getBytes()` 读进堆） |
 | 类型闸门 | 按 bizType 分档：mp4 只给 CHAT；**FEEDBACK 只给 jpg/png/webp**（反馈截图是 `<img>` 直连渲染的插图，pdf 收进来只会得到一张破图） |
+
+## 4.6 按场景脱敏与全名豁免台账
+
+手机号、身份证号、姓名默认脱敏。少数位置需要返回全名（例如家属要核对「陪的是谁、谁来陪」），
+必须在下面的台账里登记：位置、守卫点（谁能看到）、理由。台账里没有的位置一律脱敏；
+审计「是否泄露」时先查这张表，表里有就是有意设计。
+
+| # | 位置（返回全名） | 守卫点（谁能看到） | 理由 | 判定 |
+|---|---|---|---|---|
+| 1 | `GET /api/order/{id}` 的 `elderName` / `companionName`（`OrderVO#ofDetail`） | `OrderService#requireInvolved`：非相关方一律 `3004`；可达者为下单家属 / 接单陪诊员 / 就诊老人本人 / 管理员 | 订单详情页要让家属确认「陪的是谁、谁来陪」，脱敏后无法核对 | 豁免 |
+| 2 | `GET /api/order/{id}/timeline` 的 `operatorName`（`OrderTimelineVO`，工厂在 `OrderServiceImpl#timeline`） | 同 #1 —— `timeline()` 先调 `requireInvolved()`，可见面与订单详情完全同一批人 | 时间线要能回答「这一步是谁做的」，与 #1 同口径 | 豁免（与 #1 同源） |
+| 3 | `GET /api/user/elder/{id}` 的姓名（`ElderVO#ofDetail`） | `ElderService#requireAccessible`：本人 / 绑定家属 / 管理员；其余 `2006` 或 `3004` | 家属管理自己家人的档案，姓名全隐会让「张*海」与「张*河」分不清 | 豁免；同 VO 的 `ofList` 仍脱敏 |
+| 4 | `GET /api/admin/companion/audit/{id}` 的 `realName`（`AuditApplicationVO`） | 类级 `@PreAuthorize` 仅 ADMIN；`/api/admin/**` 另有路径级兜底 | 资质审核要核对身份证姓名与证件照是否同一人，脱敏后审核动作无法完成 | 豁免；仅 ADMIN 可见 |
+
+豁免不覆盖的地方（一律脱敏，不要拿上表类推）：`GET /api/order` 列表与大厅、`/api/user/elder` 列表、
+`/api/admin/**` 的列表类接口（含审核列表）、`/api/chat/**`、站内信、操作日志。
+
+改台账里某一行时连同实现一起改，否则守卫点与文档脱节：
+
+- 动 #1：一起改 `OrderVO#ofDetail`、`OrderController#detail` 的 `@Operation`、本表。
+- 动 #3：一起改 `ElderVO#ofDetail`、`ElderService#requireAccessible`、本表。

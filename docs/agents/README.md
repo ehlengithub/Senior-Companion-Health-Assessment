@@ -14,6 +14,7 @@
 | [`AUDIT_BACKEND_2026-09-16.md`](AUDIT_BACKEND_2026-09-16.md) | 后端全量审计报告 | 历史归档 |
 | [`BUG_LIST.md`](BUG_LIST.md) | 遗留 Bug 清单（已修复项归档 + 未修项） | 排查问题时查 |
 | [`FIXTURE_ROLLBACK_PLAN.md`](FIXTURE_ROLLBACK_PLAN.md) | E2E 夹具写库路径与回滚方案 | 跑 E2E 前读 |
+| [`verify-checklist.md`](verify-checklist.md) | **交付前自检** —— 静态门禁 → 坏字符扫描 → 前端 lint/test/build → 后端 `mvn -B verify` → AI 服务 pytest，含判据与人工判断项 | 每轮改动收尾 |
 
 ## 编码细则（从仓库根 `AGENTS.md` 拆出）
 
