@@ -160,17 +160,19 @@ class OperationParamServiceTest {
     }
 
     @Test
-    @DisplayName("列表读库失败：仍返回 4 项默认值并标记 usingDefault")
+    @DisplayName("列表读库失败：仍返回 5 项默认值并标记 usingDefault")
     void listShouldExposeDefaultsWhenDbFails() {
         when(sysDictMapper.selectList(any())).thenThrow(new RuntimeException("db down"));
 
         List<OperationParamVO> params = service.list();
 
-        assertThat(params).hasSize(4);
+        // ADR-0025：新增 hall.high-fee-threshold，参数从 4 个变 5 个。
+        // 顺序是 `OperationParam` 的声明序（`list()` 按枚举迭代，不按 sort_no）。
+        assertThat(params).hasSize(5);
         assertThat(params).allMatch(OperationParamVO::getUsingDefault);
         assertThat(params)
                 .extracting(OperationParamVO::getValue)
-                .containsExactly(60, 10, 10000, 3);
+                .containsExactly(60, 10, 10000, 3, 150);
     }
 
     /* ================================================================== */

@@ -36,9 +36,9 @@ DOMAINS = [
     ("二、老人档案与陪诊员资质域", ["elder_profile", "family_elder_relation",
                                     "companion_audit_record", "companion_profile",
                                     "companion_available_slot"]),
-    ("三、陪诊订单与执行域（系统核心）", ["companion_order", "order_status_log", "order_reject_log",
-                                          "order_checkin", "companion_track", "order_fee_item",
-                                          "order_fulfillment_event"]),
+    ("三、陪诊订单与执行域（系统核心）", ["service_sku", "companion_order", "order_status_log",
+                                          "order_reject_log", "order_checkin", "companion_track",
+                                          "order_fee_item", "order_fulfillment_event"]),
     ("四、用药管理域", ["medicine_dict", "medication_plan", "medication_task"]),
     ("五、评价、投诉与消息域", ["order_review", "complaint", "internal_message",
                                    "chat_message", "chat_read_cursor",
@@ -52,6 +52,7 @@ MODULE_OF = {
     "admin_oper_log": "M9", "elder_profile": "M3", "family_elder_relation": "M3",
     "companion_audit_record": "M9", "companion_profile": "M3/M9",
     "companion_available_slot": "M3/M4",
+    "service_sku": "M4/ADR-0025",
     "companion_order": "M4", "order_status_log": "M4", "order_reject_log": "M4",
     "order_fee_item": "M4", "order_fulfillment_event": "M4/M9",
     "order_checkin": "M5", "companion_track": "M5", "medicine_dict": "M6",
@@ -68,6 +69,7 @@ TABLE_CN = {
     "elder_profile": "老人档案表", "family_elder_relation": "家属-老人绑定关系表",
     "companion_audit_record": "陪诊员资质申请记录表", "companion_profile": "陪诊员业务资料表",
     "companion_available_slot": "陪诊员可服务时段表（V3.4 结构化排班）",
+    "service_sku": "服务商品 SKU（价格与履约规则真源，ADR-0025）",
     "companion_order": "陪诊订单主表", "order_status_log": "订单状态流转日志表（只增不改）",
     "order_fee_item": "订单费用明细表（代垫/服务费分账，ADR-0009）",
     "order_reject_log": "陪诊员拒单记录表", "order_checkin": "陪诊打卡记录表",
@@ -84,6 +86,8 @@ TABLE_CN = {
 
 # 表间逻辑关系（用于 ER 图与关系说明；不做物理外键，见索引文档）
 RELATIONS = [
+    ("service_sku", "companion_order", "||--o{", "service_sku_id",
+     "下单时快照服务商品（ADR-0025；价格已快照进 fee，改价不影响历史订单）"),
     ("sys_user", "companion_order", "||--o{", "family_id", "家属下单（一对多）"),
     ("sys_user", "companion_order", "||--o{", "companion_id", "陪诊员接单（一对多，可空）"),
     ("elder_profile", "companion_order", "||--o{", "elder_id", "老人被服务（一对多）"),

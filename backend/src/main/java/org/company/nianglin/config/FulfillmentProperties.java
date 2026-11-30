@@ -59,6 +59,16 @@ public class FulfillmentProperties {
     private String hallDefaultSort = "RECOMMEND";
 
     /**
+     * 大厅「高额」筛选的金额下限（元，ADR-0025）。
+     *
+     * <p>可被 {@code sys_dict}（{@code OPS_PARAM: hall.high-fee-threshold}）在线覆盖，
+     * 这里的值只在字典缺失 / 读取失败时使用。放在本类而不是新建 Properties：
+     * 大厅相关的配置本来就都在这里（{@code hallDefaultSort}），
+     * 多一个类只会让「大厅配置到底在哪」变成又一次全局搜索。</p>
+     */
+    private int hallHighFeeThreshold = 150;
+
+    /**
      * 启动期校验：阈值必须严格递增，且催单参数必须为正。
      *
      * <p>不满足则<b>启动失败</b>而不是打条 warn 继续跑。理由写在
@@ -76,6 +86,10 @@ public class FulfillmentProperties {
         if (urgeMaxTimes <= 0) {
             throw new IllegalStateException(
                     "nianglin.fulfillment.urge-max-times 必须大于 0，当前为 " + urgeMaxTimes);
+        }
+        if (hallHighFeeThreshold <= 0) {
+            throw new IllegalStateException(
+                    "nianglin.fulfillment.hall-high-fee-threshold 必须大于 0，当前为 " + hallHighFeeThreshold);
         }
         log.info("履约保障配置已加载 | 预警={}分钟 紧急={}分钟 人工介入={}分钟 | 催单冷却={}分钟 上限={}次",
                 warningMinutes, urgentMinutes, manualRequiredMinutes,

@@ -55,6 +55,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -106,6 +107,9 @@ class CompanionAcceptingGateTest {
     private ValueOperations<String, String> valueOperations;
     @Mock
     private OrderCheckinMapper orderCheckinMapper;
+    /** ADR-0025 服务 SKU：下单广播用例会走一遍 create() */
+    @Mock
+    private org.company.nianglin.mapper.ServiceSkuMapper serviceSkuMapper;
 
     private OrderServiceImpl orderService;
 
@@ -117,7 +121,21 @@ class CompanionAcceptingGateTest {
                 elderProfileMapper, companionProfileMapper, sysUserMapper, orderReadMapper,
                 elderService, messageService, redisTemplate, new ObjectMapper(),
                 orderTransitionService, orderFeeItemService, fulfillmentService, new FulfillmentProperties(),
-                matchingService, new MatchingProperties(), orderCheckinMapper);
+                matchingService, new MatchingProperties(), orderCheckinMapper,
+                // ADR-0025 服务 SKU：真实实现 + mock 的 Mapper
+                new org.company.nianglin.service.impl.ServiceSkuServiceImpl(serviceSkuMapper),
+                serviceSkuMapper);
+        // 下单广播用例会调用 create()，先备好 ESCORT
+        org.company.nianglin.entity.ServiceSku sku = new org.company.nianglin.entity.ServiceSku();
+        sku.setId(1L);
+        sku.setSkuCode("ESCORT");
+        sku.setName("全程陪诊");
+        sku.setBasePrice(new java.math.BigDecimal("128.00"));
+        sku.setOffHoursExtra(new java.math.BigDecimal("30.00"));
+        sku.setRequiresDepartment(1);
+        sku.setRequiresHospital(1);
+        sku.setStatus(1);
+        lenient().when(serviceSkuMapper.selectById(1L)).thenReturn(sku);
         loginAsCompanion();
     }
 
@@ -316,6 +334,7 @@ class CompanionAcceptingGateTest {
 
     private OrderCreateDTO createDto() {
         OrderCreateDTO dto = new OrderCreateDTO();
+        dto.setServiceSkuId(1L);
         dto.setElderId(401L);
         dto.setHospital("海南省人民医院");
         dto.setDepartment("心血管内科");

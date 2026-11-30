@@ -10,15 +10,17 @@
  *    运营改了 `sys_dict` 或改了服务费规则，**页面上的选项与报价不会跟着变**，
  *    用户看到的是旧价、旧医院，而账单按新规则记 —— 两边都没报错，只是对不上。
  *
- *    改价 / 加医院的**检查清单**（三条全部过一遍，缺一条就会不一致）：
+ *    改价 / 加医院的**检查清单**（两条全部过一遍，缺一条就会不一致）：
  *      ① `backend/sql/V2__seed_data.sql` 的 `sys_dict`（HOSPITAL / DEPARTMENT）
  *      ② 本文件的 `HOSPITALS` / `DEPARTMENTS`
- *      ③ 下文 `FEE_BASE` / `FEE_OFF_HOURS_EXTRA` / `NIGHT_*` ↔ 后端
- *         `OrderServiceImpl` 的 `BASE_FEE` / `OFF_HOURS_EXTRA` / `NIGHT_START_HOUR` / `NIGHT_END_HOUR`
- *         （类常量在 `OrderServiceImpl.java` 第 147–153 行，公式在 `resolveFee` 第 1234–1246 行）
  *
- *    彻底解法：加一个字典查询端点（医院 / 科室 / 费用规则同源返回），前端改异步取，
- *    本文件随之删除。在那之前，上面这份清单就是唯一防线 —— 不要靠记忆。
+ *    ✅ **价格已不在本文件里**（ADR-0025）：服务费由后端 `service_sku` 表 + 报价接口
+ *    `GET /api/order/quote` 给出，SKU 列表也不走本文件（`GET /api/order/skus`）。
+ *    旧的双实现之一（`FEE_BASE` / `estimateFee`）已删除 —— 6 个 SKU × 两个时段之后，
+ *    人肉维持一致性已经完全不可接受。
+ *
+ *    剩下这份「医院 / 科室镜像」的彻底解法：加一个字典查询端点（医院 / 科室同源返回），
+ *    前端改异步取，本文件随之删除。在那之前，上面这两条就是唯一防线 —— 不要靠记忆。
  *
  * ⚠️ **坐标是必填项，不是装饰**（这是联调时最容易踩的坑）：
  *    `OrderCreateDTO` 的 `longitude` / `latitude` 若不传，订单坐标会被写成 NULL，
@@ -135,35 +137,16 @@ export const DEPARTMENTS = [
 ]
 
 /**
- * 后端 `OrderServiceImpl#resolveFee` 的前端镜像，**仅用于下单前的价格预览**。
+ * ⚠️ 这里**刻意不再有任何价格常量**（ADR-0025）。
  *
- * ⚠️ 真源在后端（`OrderServiceImpl.java` 第 147–153 行的类常量 + 第 1234–1246 行的 `resolveFee`）：
- *      BASE_FEE = 128.00，OFF_HOURS_EXTRA = 30.00 → 夜间 / 周末 158.00
- *      NIGHT_START_HOUR = 18，NIGHT_END_HOUR = 8
- *    即 `weekend || hour >= 18 || hour < 8` 时加价。
- *    （本轮已逐字比对：本文件 `estimateFee` 与后端 `resolveFee` 的判据与取值完全一致。
- *      之所以仍是 P1 而不是 P3，是因为「一致」靠人肉维持，没有任何机制保证下一次也一致。）
+ * 一期曾有一份 `FEE_BASE` / `FEE_OFF_HOURS_EXTRA` / `estimateFee` 的「后端镜像」，
+ * 文件注释当时就把这条记成 P1：「一致靠人肉维持」。
+ * 6 个服务 SKU × 两个时段之后，镜像漂移的后果从「一个数字不对」变成
+ * 「六套价格各自漂移」，因此整套删除，改为：
  *
- * ⚠️ 这份只做展示，**下单时不传 `fee`**，让后端算 —— 否则会出现
- *    「页面显示 128、入库 158」这类前端算错而无人察觉的问题。
- *    后端 `resolveFee(given, visitTime)` 在 `given != null` 时直接用传入值，
- *    不会替你纠正。
+ *   · 服务类型与基础价：`GET /api/order/skus`（`api/order.js` 的 `listServiceSku`）
+ *   · 下单前报价：`GET /api/order/quote`（`quoteOrder`，与下单共用同一口径）
+ *   · 下单时不传 `fee`，由后端按订单所属 SKU 计算并**快照**进订单
  *
- * ⚠️ 改这里 = 改报价。必须同步改后端常量，否则用户看到的价格与实际账单不一致。
+ * 详见 [ADR-0025](../../../docs/adr/0025-service-sku-packaging.md)。
  */
-export const FEE_BASE = 128
-export const FEE_OFF_HOURS_EXTRA = 30
-export const NIGHT_START_HOUR = 18
-export const NIGHT_END_HOUR = 8
-
-/**
- * 预估服务费（展示用）。
- * @param {Date} dateTime 就诊时间
- */
-export function estimateFee(dateTime) {
-  const day = dateTime.getDay()
-  const hour = dateTime.getHours()
-  const isWeekend = day === 0 || day === 6
-  const isNight = hour >= NIGHT_START_HOUR || hour < NIGHT_END_HOUR
-  return isWeekend || isNight ? FEE_BASE + FEE_OFF_HOURS_EXTRA : FEE_BASE
-}

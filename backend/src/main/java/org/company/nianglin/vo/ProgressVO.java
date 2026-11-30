@@ -50,8 +50,16 @@ public class ProgressVO {
     @Schema(description = "下一节点中文", example = "取药")
     private String nextNodeLabel;
 
-    @Schema(description = "进度百分比（当前节点序号 / 6 × 100）", example = "50")
+    @Schema(description = "进度百分比 = 已完成必填节点数 / 该 SKU 必填节点总数 × 100（ADR-0025）。"
+            + "按节点序号除以 6 会让代办单打完 3 个必填节点后永远停在 50%", example = "33")
     private Integer progressPercent;
+
+    @Schema(description = "该订单所属 SKU 的必填节点枚举名（ADR-0025）；订单无 SKU 时为空数组",
+            example = "[\"DEPART\",\"ARRIVE\",\"FINISH\"]")
+    private List<String> requiredNodes;
+
+    @Schema(description = "服务类型快照（SKU 编码，ADR-0025）；前端据此覆盖节点文案", example = "PICKUP_MEDICINE")
+    private String serviceType;
 
     @Schema(description = "已完成节点枚举名列表（按节点顺序升序）", example = "[\"DEPART\",\"ARRIVE\",\"IN_CONSULT\"]")
     private List<String> finishedNodes;
@@ -70,7 +78,45 @@ public class ProgressVO {
      */
     public static ProgressVO of(Long orderId, String orderStatus, CheckinNode lastNode,
                                 List<String> finished, LocalDateTime initial) {
+        return of(orderId, orderStatus, lastNode, finished, initial, List.of());
+    }
+
+    /**
+     * 带必填节点集的版本（ADR-0025）。
+     *
+     * <p>进度按「已完成必填节点数 / 必填节点总数」算：代办单只有 3 个必填节点，
+     * 沿用 {@code 序号 / 6} 会让它打完三个节点后永远停在 50%，看着像卡住了。</p>
+     *
+     * <p>{@code requiredNodes} 为空（历史订单 / SKU 读不到）时<b>回落到旧的
+     * 「序号 / 6」口径</b> —— 回落要让人看得出来，所以百分比与新口径不会假装一致，
+     * 但至少不会因为一行配置缺失就把进度条变成 0。</p>
+     */
+    public static ProgressVO of(Long orderId, String orderStatus, CheckinNode lastNode,
+                                List<String> finished, LocalDateTime initial,
+                                List<String> requiredNodes) {
+        return of(orderId, orderStatus, lastNode, finished, initial, requiredNodes, null);
+    }
+
+    /**
+     * 完整版本：额外带服务类型（ADR-0025）。
+     *
+     * <p>{@code serviceType} 让前端知道这是代办单还是陪诊单 —— 代办单的
+     * 「到达医院」要改成「到达服务地点」。放在这个 VO 而不是让前端再查一次订单，
+     * 是因为进度接口本来就是打卡页唯一的数据入口。</p>
+     */
+    public static ProgressVO of(Long orderId, String orderStatus, CheckinNode lastNode,
+                                List<String> finished, LocalDateTime initial,
+                                List<String> requiredNodes, String serviceType) {
         CheckinNode next = lastNode == null ? CheckinNode.DEPART : lastNode.next();
+        List<String> safeFinished = finished == null ? List.of() : finished;
+        List<String> safeRequired = requiredNodes == null ? List.of() : requiredNodes;
+        int percent;
+        if (safeRequired.isEmpty()) {
+            percent = lastNode == null ? 0 : lastNode.getSort() * 100 / CheckinNode.total();
+        } else {
+            long done = safeRequired.stream().filter(safeFinished::contains).count();
+            percent = (int) (done * 100 / safeRequired.size());
+        }
         return new ProgressVO()
                 .setOrderId(orderId)
                 .setOrderStatus(orderStatus)
@@ -79,8 +125,10 @@ public class ProgressVO {
                 .setCurrentNodeLabel(lastNode == null ? null : lastNode.getLabel())
                 .setNextNode(next == null ? null : next.name())
                 .setNextNodeLabel(next == null ? null : next.getLabel())
-                .setProgressPercent(lastNode == null ? 0 : lastNode.getSort() * 100 / CheckinNode.total())
-                .setFinishedNodes(finished == null ? List.of() : finished)
+                .setProgressPercent(percent)
+                .setRequiredNodes(safeRequired)
+                .setServiceType(serviceType)
+                .setFinishedNodes(safeFinished)
                 .setLastUpdateTime(initial);
     }
 }

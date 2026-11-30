@@ -64,6 +64,8 @@ test.describe('位置事件线路级角色过滤（ADR-0022）', () => {
       const create = await (
         await famCtx.post(`${API}/order`, {
           data: {
+            // ADR-0025：serviceSkuId 必填（1 = 全程陪诊）
+            serviceSkuId: 1,
             elderId: 401,
             hospital: '海南省人民医院',
             department: '心血管内科',

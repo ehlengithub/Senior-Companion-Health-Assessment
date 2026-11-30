@@ -1394,7 +1394,7 @@ V3.6 起，「哪个端点返回了哪些指标」由
 | `usingDefault` | Boolean | 是否正在使用默认值（字典缺失、停用或读库失败） |
 | `updateTime` | String | 字典行最近更新时间 |
 
-### 28.2 迁移的 4 个参数
+### 28.2 迁移的 5 个参数
 
 | `code` | 中文名 | 默认值 | 范围 | 单位 | 读取点 |
 |---|---|---|---|---|---|
@@ -1402,10 +1402,15 @@ V3.6 起，「哪个端点返回了哪些指标」由
 | `fulfillment.urge-cooldown-minutes` | 催单最小间隔 | 10 | 1–1440 | 分钟 | `FulfillmentServiceImpl` / `OrderServiceImpl#urgeGate` |
 | `export.max-rows` | 单次导出条数上限 | 10000 | 100–50000 | 行 | `StatisticsServiceImpl` / `SettlementServiceImpl` |
 | `sms.frequency.missed-dose-daily-cap` | 漏服短信单用户日上限 | 3 | 1–100 | 条 | `SmsReminderService` |
+| `hall.high-fee-threshold` | 大厅高额筛选阈值 | 150 | 1–100000 | 元 | `OrderServiceImpl#hall`（ADR-0025） |
 
-**为什么只收这 4 项**：连接串、密钥、JWT、调度开关、权重配比属于部署 / 结构配置，
+**为什么只收这 5 项**：连接串、密钥、JWT、调度开关、权重配比属于部署 / 结构配置，
 放进字典会同时失去「谁能改」与「改错怎么回滚」两道保护，因此**一律不收**。
 字典类型 `OPS_PARAM` 与既有下拉字典（`HOSPITAL` / `DEPARTMENT` / ...）按 `dict_type` 隔离。
+
+> **服务 SKU 的价格与必填节点也不收**（ADR-0025）：它们是**商品定义**而非运行期阈值，
+> 已落在 `service_sku` 表里由迁移维护（快照价 + 历史订单不变），镜像进字典就是造第二套真源。
+> 大厅「高额」阈值是纯展示筛选口径，调错只会让筛选结果不对，因此收在此处。
 
 ### 28.3 修改参数
 
@@ -1424,7 +1429,7 @@ V3.6 起，「哪个端点返回了哪些指标」由
 
 | code | 触发条件 |
 |---|---|
-| 400 | `code` 不在 4 个枚举内 / `value` 为空 / 越界 / `remark` 超长 |
+| 400 | `code` 不在 5 个枚举内 / `value` 为空 / 越界 / `remark` 超长 |
 | 403 | 非 ADMIN |
 | 401 | 未登录 |
 
@@ -1436,7 +1441,8 @@ V3.6 起，「哪个端点返回了哪些指标」由
   `status=0` 停用后，环境变量/启动参数才作为兜底。配错时先查这张表，不要先怀疑配置文件：
   `SELECT dict_code, dict_value, status FROM sys_dict WHERE dict_type='OPS_PARAM';`
   已知受影响键：`sms.frequency.missed-dose-daily-cap`、`export.max-rows`、
-  `medication.missed-threshold-minutes`、`fulfillment.urge-cooldown-minutes`。
+  `medication.missed-threshold-minutes`、`fulfillment.urge-cooldown-minutes`、
+  `hall.high-fee-threshold`。
 - **生效方式**：读取点每次调用实时从进程内快照取当前值。
   管理端修改成功后，事务**提交后**立即刷新本实例缓存 → 下一次业务调用即生效，无需重启或发版。
 - **缓存 TTL**：默认 60 秒（`nianglin.operation-param.cache-ttl-ms`）。

@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.experimental.Accessors;
 import org.company.nianglin.constant.FulfillmentRisk;
+import org.company.nianglin.constant.ServiceSkuCode;
 import org.company.nianglin.constant.OrderStatus;
 import org.company.nianglin.constant.PaymentStatus;
 import org.company.nianglin.entity.CompanionOrder;
@@ -83,8 +84,14 @@ public class OrderVO {
     @Schema(description = "医院名称", example = "海南省人民医院")
     private String hospital;
 
-    @Schema(description = "就诊科室", example = "心血管内科")
+    @Schema(description = "就诊科室；代办类订单为 null（ADR-0025）", example = "心血管内科")
     private String department;
+
+    @Schema(description = "服务类型快照（SKU 编码，ADR-0025）", example = "PICKUP_MEDICINE")
+    private String serviceType;
+
+    @Schema(description = "服务类型中文", example = "代取药")
+    private String serviceTypeLabel;
 
     @Schema(description = "就诊时间", example = "2026-09-20 09:30:00")
     private LocalDateTime visitTime;
@@ -238,6 +245,10 @@ public class OrderVO {
                 .setOrderNo(o.getOrderNo())
                 .setHospital(o.getHospital())
                 .setDepartment(o.getDepartment())
+                // ADR-0025：三套口径都返回服务类型 —— 家属在列表要区分「代取药」与「陪诊」，
+                // 陪诊员在大厅要判断这单自己接不接。两个字段都不含隐私信息
+                .setServiceType(o.getServiceType())
+                .setServiceTypeLabel(ServiceSkuCode.labelOf(o.getServiceType()))
                 .setVisitTime(o.getVisitTime())
                 .setStatus(o.getStatus())
                 .setStatusLabel(OrderStatus.labelOf(o.getStatus()))

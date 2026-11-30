@@ -26,7 +26,7 @@ import java.util.List;
 public class AssistantChatVO {
 
     @Schema(description = "自然语言回答（已过合规输出护栏）",
-            example = "工作日白天 128.00 元，夜间或周末 158.00 元。下单时不用自己填费用。")
+            example = "费用按服务类型基础价加时段加价算，下单页会实时报价；下单时不用自己填费用。")
     private String answer;
 
     @Schema(description = "命中的意图", example = "FAQ_PLATFORM")

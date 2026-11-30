@@ -115,11 +115,13 @@ class CancelRetainsDownstreamTest {
                 elderService, messageService, redisTemplate, new ObjectMapper(),
                 transitionService, orderFeeItemService, fulfillmentService,
                 new org.company.nianglin.config.FulfillmentProperties(),
-                matchingService, new MatchingProperties(), orderCheckinMapper);
+                matchingService, new MatchingProperties(), orderCheckinMapper,
+                // ADR-0025 服务 SKU
+                null, null);
         executionService = new ExecutionServiceImpl(orderMapper, orderCheckinMapper, trackMapper,
                 sysUserMapper, companionProfileMapper, orderServiceMock, fileStorageService,
                 messageService, progressHub, new ObjectMapper(), redisTemplate,
-                new org.company.nianglin.config.TrackingProperties());
+                new org.company.nianglin.config.TrackingProperties(), null);
         loginAs(RoleConstants.FAMILY, FAMILY_ID);
     }
 

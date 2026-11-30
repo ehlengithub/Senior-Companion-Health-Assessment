@@ -161,6 +161,7 @@ public class OperationParamServiceImpl implements OperationParamService {
             case URGE_COOLDOWN_MINUTES -> fulfillmentProperties.getUrgeCooldownMinutes();
             case EXPORT_MAX_ROWS -> defaultExportMaxRows;
             case SMS_MISSED_DOSE_DAILY_CAP -> smsProperties.getFrequency().getMissedDoseDailyCap();
+            case HALL_HIGH_FEE_THRESHOLD -> fulfillmentProperties.getHallHighFeeThreshold();
         };
     }
 

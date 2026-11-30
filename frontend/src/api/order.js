@@ -47,6 +47,39 @@ export function recommendCompanions(orderId, params) {
   return request({ url: `/order/${orderId}/recommend-companions`, method: 'get', params })
 }
 
+/**
+ * 服务商品列表（ADR-0025）
+ * 对应文档：docs/api/03-order.md §二·补二
+ *
+ * 一期 6 个 SKU：全程陪诊 / 半程陪同 / 短时陪诊 / 代取报告 / 代取药 / 代送资料。
+ * `basePrice` / `offHoursExtra` 是**两位小数字符串**（不是 number）—— 直接展示，
+ * 不要自己 `Number()` 再格式化，那会引入浮点误差。
+ */
+export function listServiceSku(params) {
+  return request({ url: '/order/skus', method: 'get', params })
+}
+
+/**
+ * 下单前报价（ADR-0025）
+ * @param {{serviceSkuId:number, visitTime:string}} params
+ *
+ * ⚠️ 价格真源在后端。前端**不持有任何价格公式**（旧的 `estimateFee` 已删除）：
+ *    6 个 SKU × 两个时段之后，镜像漂移会从「一个数字不对」变成「六套价格各自漂移」。
+ */
+export function quoteOrder(params) {
+  return request({ url: '/order/quote', method: 'get', params })
+}
+
+/**
+ * 接单大厅运营配置（ADR-0025 · D8）——「高额」筛选阈值
+ *
+ * 阈值原本写死在本页常量里；上了 SKU 之后同一金额在不同服务类型下含义完全不同，
+ * 必须由后端给（可被管理端在线调整、热生效）。
+ */
+export function getHallConfig() {
+  return request({ url: '/order/hall/config', method: 'get' })
+}
+
 /** 订单详情 */
 export function getOrder(orderId) {
   return request({ url: `/order/${orderId}`, method: 'get' })

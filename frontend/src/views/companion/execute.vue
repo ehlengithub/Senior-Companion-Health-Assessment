@@ -17,6 +17,8 @@
  *   - 服务中每 30 秒上报一次位置（useLocationReporter），家属端因此能实时看到人现在到哪了。
  *   - 订阅前必须先 getProgress 铺底；onBeforeUnmount 必须 socket.close()。
  *   - 打卡节点：DEPART/ARRIVE/IN_CONSULT/TAKE_MEDICINE/LEAVE/FINISH。
+ *     **ADR-0025 起「必填」由订单所属 SKU 决定**（`progress.requiredNodes`）：
+ *     代办类只需「出发 / 到达 / 完成」，节点枚举本身一个没减 —— 多打的节点仍然有效。
  */
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -45,6 +47,15 @@ const route = useRoute()
 const orderId = computed(() => route.params.id)
 
 const NODE_KEYS = ['DEPART', 'ARRIVE', 'IN_CONSULT', 'TAKE_MEDICINE', 'LEAVE', 'FINISH']
+/**
+ * 节点中文文案。
+ *
+ * <p>{@code ARRIVE} 的文案**按服务类型覆盖**（ADR-0025）：代办类（代取报告 / 代取药 /
+ * 代送资料）的目的地是药房、检验楼或患者家，写「到达医院」是假话。
+ * 覆盖表放在文案层而不是新增节点枚举，是因为新增节点要连带改
+ * `order_checkin.node_sort` 的唯一索引语义、前端与 E2E 三处，
+ * 收益只有「文案更准确一句」。</p>
+ */
 const NODE_LABELS = {
   DEPART: '出发',
   ARRIVE: '到达医院',
@@ -53,6 +64,17 @@ const NODE_LABELS = {
   LEAVE: '离开医院',
   FINISH: '订单完成'
 }
+const NODE_LABELS_PICKUP = { ...NODE_LABELS, ARRIVE: '到达服务地点' }
+
+/** 该订单的节点中文文案（代办类把「到达医院」换成「到达服务地点」） */
+const nodeLabels = computed(() =>
+  progress.value?.serviceType && progress.value.serviceType !== 'ESCORT'
+    ? NODE_LABELS_PICKUP
+    : NODE_LABELS
+)
+
+/** 该 SKU 的必填节点集合；空集合表示后端没给（历史订单），此时不额外标注 */
+const requiredNodeSet = computed(() => new Set(progress.value?.requiredNodes || []))
 
 const order = ref(null)
 const progress = ref(null)
@@ -222,7 +244,9 @@ const steps = computed(() => {
     const t = checkinTimeMap.value[key]
     return {
       key,
-      label: NODE_LABELS[key],
+      label: nodeLabels.value[key],
+      // 非必填节点打不打都行 —— 按 ADR-0025 它们是「可以多打」，不是「不许打」
+      optional: requiredNodeSet.value.size > 0 && !requiredNodeSet.value.has(key),
       status,
       time: t ? formatTime(t) : '',
       description:
@@ -422,11 +446,11 @@ async function doCheckin() {
       address: loc.addr || undefined,
       photos: photoUrls.value.length ? [...photoUrls.value] : undefined
     })
-    ElMessage.success(`「${NODE_LABELS[node]}」打卡成功`)
+    ElMessage.success(`「${nodeLabels.value[node] || NODE_LABELS[node]}」打卡成功`)
     // M5 验收：打卡后 3 秒内必须有显性提醒（老人对静默反馈无感知）
     ElNotification({
       title: '打卡成功',
-      message: `「${NODE_LABELS[node]}」已记录`,
+      message: `「${nodeLabels.value[node] || NODE_LABELS[node]}」已记录`,
       type: 'success',
       duration: 3000
     })
@@ -637,7 +661,7 @@ onBeforeUnmount(() => {
               class="check-btn"
               @click="doCheckin"
             >
-              打卡 · {{ NODE_LABELS[progress.nextNode] }}
+              打卡 · {{ nodeLabels[progress.nextNode] }}
             </el-button>
           </template>
         </NlTimeline>

@@ -183,6 +183,8 @@ def future_visit(days=3):
 
 def create_order(fam, elder_id=ELDER_OWN):
     _, body = call("POST", "/order", {
+        # ADR-0025：serviceSkuId 必填（1 = 全程陪诊，与 V19 种子一致）
+        "serviceSkuId": 1,
         "elderId": elder_id, "hospital": "海南省人民医院", "department": "心血管内科",
         "visitTime": future_visit(), "address": "海南省海口市秀英区秀华路19号 门诊大楼3楼",
         "longitude": 110.3112, "latitude": 20.0215,

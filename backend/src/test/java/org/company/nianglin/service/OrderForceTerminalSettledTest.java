@@ -102,7 +102,9 @@ class OrderForceTerminalSettledTest {
                 null, companionProfileMapper, sysUserMapper, null,
                 null, messageService, null, new ObjectMapper(),
                 transitionService, orderFeeItemService, null, null,
-                null, new MatchingProperties(), null);
+                null, new MatchingProperties(), null,
+                // ADR-0025 服务 SKU：本类不碰下单与完结校验，两个入参用不到
+                null, null);
 
         adminService = new AdminServiceImpl(null, companionProfileMapper, sysUserMapper,
                 null, orderMapper, operLogMapper,

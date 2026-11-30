@@ -183,8 +183,16 @@ test.describe('下单换选就诊人（P1-3）', () => {
     await page.waitForTimeout(1500)
     await expect(page.locator('.elderpick__item')).toHaveCount(2)
 
-    // 先选老人 A（张*海）→ 下一步
+    // ⚠️ ADR-0025：step1 现在**还要求选服务类型**（SKU 决定价格与必填项），
+    //    只选就诊人点「下一步」会被拦在本页（提示「请选择服务类型」）——
+    //    本条用例验的是「换就诊人」，所以每次都要顺手选一个 SKU。
+    const pickEscort = async () => {
+      await page.locator('.skupick__item', { hasText: '全程陪诊' }).first().click()
+    }
+
+    // 先选老人 A（张*海）+ 服务类型 → 下一步
     await page.locator('.elderpick__item', { hasText: OLD_MASKED }).click()
+    await pickEscort()
     await page.getByRole('button', { name: '下一步' }).click()
     await page.waitForTimeout(1200)
     expect(new URL(page.url()).searchParams.get('elderId')).toBe('401')
@@ -193,6 +201,7 @@ test.describe('下单换选就诊人（P1-3）', () => {
     await page.goBack()
     await page.waitForTimeout(1200)
     await page.locator('.elderpick__item', { hasText: NEW_MASKED }).click()
+    await pickEscort()
     await page.getByRole('button', { name: '下一步' }).click()
     await page.waitForTimeout(1200)
 
@@ -267,6 +276,8 @@ test.describe('写操作重复提交防护（P1-5）', () => {
       const created = await (
         await ctx.post(`${API}/order`, {
           data: {
+            // ADR-0025：serviceSkuId 必填（1 = 全程陪诊）
+            serviceSkuId: 1,
             elderId: 401,
             hospital: '海南省人民医院',
             department: '心血管内科',

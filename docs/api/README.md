@@ -290,7 +290,8 @@
 | 3009 | 催促接单过于频繁（冷却期内 / 已达次数上限 / 并发下已被抢先，V3.1） |
 | 3010 | 订单当前不可改派（非待接单 / 已有接单人 / 目标休息离线或拒过该单 / 并发竞争失败，V3.1） |
 | 3011 | 该订单已结算，请先做结算冲正再变更订单状态（closure-2026-11 · P0-5：已结算的订单不可强制取消，否则它会从结算台账里凭空消失） |
-| 3012 | 请先完成「到院」打卡再结束服务（closure-2026-11 · P0-3：完成服务前须有 `ARRIVE` / `FINISH` 打卡留痕） |
+| 3012 | 完成服务前须完成该服务类型的必填打卡节点（closure-2026-11 · P0-3；ADR-0025 起按订单所属 SKU 的 `required_nodes` 判定，实际缺失节点由响应 `message` 指明） |
+| 3013 | 服务商品（SKU）不存在或已停用（ADR-0025） |
 
 ### 4.5 4xxx 陪诊执行与打卡（M5）
 
@@ -644,3 +645,4 @@ M4 继续追加**订单状态机与相关方边界**：
 | v0.10.0 | 2026-11-02 | **V4 · P0-1 账号注销 + 个人数据导出**（[iteration-plan-v4.md](../plan/iteration-plan-v4.md) §6.1 / §6.2）：新增 `POST /api/user/deactivate`、`GET /api/user/data-export`（仅 FAMILY / COMPANION，仅本人）；新开 11xxx 错误码段（`11001` 存在进行中订单，`data` 带 `pendingOrderCount`）；权限矩阵补「注销 / 导出」两行；`BusinessException` 支持携带 `data` | — |
 | v0.11.0 | 2026-11-03 | **V4 · P1-1 自助找回密码（阿里云短信通道）**：新增 `POST /api/auth/sms-code`、`POST /api/auth/forgot-password`（公开，`@AllowElderWrite`）；新增错误码 `1008`（验证码错误 / 过期 / 已使用）/ `1009`（频控超限）；`01-auth-user.md` 新增 §10 – §11；防枚举口径、频控窗口、验证码规则与 `pwd:version` 踢全端行为已写入契约 | — |
 | v0.12.0 | 2026-11-13 | **找回密码去短信化**（[ADR-0021](../adr/0021-forgot-password-code-direct-return.md)）：`POST /api/auth/sms-code` 不再经短信通道下发，6 位验证码改为在 `data` 中明文回传（前端自动填充）；删除短信场景 `SmsScene.VERIFICATION` 与 `ALIYUN_SMS_TEMPLATE_CODE_VERIFICATION` 环境变量（漏服提醒 `missed-dose` 不变）；`01-auth-user.md` §10 响应体 / 同构口径 / 实现要点重写；错误码 `1008` / `1009` 语义与频控窗口不变 | — |
+| v0.13.0 | 2026-11-28 | **服务 SKU 商品化**（[ADR-0025](../adr/0025-service-sku-packaging.md)）：新增 `GET /api/order/skus`（已登录）、`GET /api/order/quote`（仅 FAMILY）与 `GET /api/order/hall/config`（COMPANION）；`03-order.md` 新增 §二·补二；`POST /api/order` 请求体新增 `serviceSkuId`，`hospital` / `department` 由 `@NotBlank` 改为**服务端按 SKU 判定**（代办类无科室、`DELIVER_DOC` 无医院）；`OrderVO` 三套口径新增 `serviceType` / `serviceTypeLabel`；新增错误码 `3013`（SKU 不存在或已停用）；`3012` 文案由「到院 / 完成两个节点」改为「该 SKU 的必填节点集」，含义变宽但码值不变 | — |

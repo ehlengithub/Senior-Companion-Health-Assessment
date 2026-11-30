@@ -883,9 +883,14 @@ onBeforeUnmount(() => {
             <span>就诊人</span>
             <span>{{ order.elderName }}<template v-if="order.elderAge != null"> · {{ order.elderAge }} 岁</template></span>
           </li>
-          <li><span>陪诊医院</span><span>{{ order.hospital }} · {{ order.department }}</span></li>
+          <li><span>服务类型</span><span>{{ order.serviceTypeLabel || '—' }}</span></li>
+          <!-- ADR-0025：代办类没有医院 / 科室；「地址」对代办类是取送地点 -->
+          <li v-if="order.hospital">
+            <span>医院</span>
+            <span>{{ order.hospital }}<template v-if="order.department"> · {{ order.department }}</template></span>
+          </li>
           <li><span>就诊时间</span><span class="is-num">{{ formatDateTime(order.visitTime) }}</span></li>
-          <li><span>医院地址</span><span class="info__addr">{{ order.address }}</span></li>
+          <li><span>服务地址</span><span class="info__addr">{{ order.address }}</span></li>
           <li v-if="order.remark"><span>备注</span><span class="info__addr">{{ order.remark }}</span></li>
           <li class="info__fee">
             <span>服务费</span>

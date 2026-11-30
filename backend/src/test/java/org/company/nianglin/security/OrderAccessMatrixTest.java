@@ -674,8 +674,17 @@ class OrderAccessMatrixTest {
     /* ================================================================== */
 
     /** 一份合法的下单请求体 */
+    /**
+     * 下单请求体。
+     *
+     * <p>ADR-0025 起 {@code serviceSkuId} 是 {@code @NotNull}：缺了它会在参数校验阶段
+     * 就返回 400，把「角色不对应该 403」「老人不归我应该 2006」这些本用例要验的
+     * 判定顺序全部盖掉（@Valid 在方法级 @PreAuthorize 之前执行）。
+     * 这里固定传 ESCORT（1），与种子数据同一口径。</p>
+     */
     private static String createBody(long elderId, String visitTime) {
-        return "{\"elderId\":" + elderId + ",\"hospital\":\"海南省人民医院\",\"department\":\"心血管内科\","
+        return "{\"serviceSkuId\":1,\"elderId\":" + elderId
+                + ",\"hospital\":\"海南省人民医院\",\"department\":\"心血管内科\","
                 + "\"visitTime\":\"" + visitTime + "\",\"address\":\"海南省海口市秀英区秀华路19号\"}";
     }
 

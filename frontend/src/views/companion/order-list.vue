@@ -121,9 +121,12 @@ onMounted(loadOrders)
           <NlStatusChip :status="o.status" :text="o.statusLabel" :dot="o.status === 'IN_SERVICE'" />
           <span class="order__fee is-num">{{ formatMoney(o.fee) }}</span>
         </div>
-        <div class="order__hosp">{{ o.hospital }}</div>
+        <!-- ADR-0025：代办类订单没有医院 / 科室 -->
+        <div class="order__hosp">{{ o.hospital || o.serviceTypeLabel }}</div>
         <div class="nl-caption nl-text-muted order__meta">
-          {{ o.department }}<template v-if="o.elderName"> · {{ o.elderName }}</template>
+          <template v-if="o.hospital">{{ o.serviceTypeLabel }} · </template>
+          <template v-if="o.department">{{ o.department }} · </template>
+          <template v-if="o.elderName">{{ o.elderName }}</template>
           <template v-if="o.elderAge != null"> {{ o.elderAge }}岁</template>
           · {{ formatVisitTime(o.visitTime) }}
         </div>

@@ -73,24 +73,42 @@ class OrderFeeItemTest {
     private OrderCheckinMapper orderCheckinMapper;
 
     /**
-     * 构造「已到院」的留痕前置。
+     * 构造「必填节点已齐备」的留痕前置。
      *
-     * <p>1007 的种子打卡只有 DEPART（出发），而出发打卡证明不了到院 ——
-     * P0-3 之后走完成接口必须先有一条 ARRIVE。</p>
+     * <p><b>ADR-0025 起不再是「有一条 ARRIVE 就够」</b>：完结校验读订单所属 SKU 的
+     * {@code required_nodes}（{@code OrderServiceImpl#requireCheckinProof}）。
+     * 1007 是 ESCORT（V19 回填），必填集是
+     * {@code DEPART,ARRIVE,IN_CONSULT,LEAVE,FINISH}（「取药」刻意不在集内 ——
+     * 大夫没开药的单子也该能完结）。</p>
+     *
+     * <p>种子给 1007 只造了 DEPART，所以这里<b>只补缺失的那些</b>：
+     * {@code order_checkin} 有 {@code uk_order_node(order_id, node)} 唯一索引，
+     * 无条件插入会撞约束。</p>
      */
-    private void givenArriveCheckin(long orderId, long companionId) {
-        OrderCheckin checkin = new OrderCheckin();
-        checkin.setOrderId(orderId);
-        checkin.setCompanionId(companionId);
-        checkin.setNode(CheckinNode.ARRIVE.name());
-        checkin.setNodeSort(CheckinNode.ARRIVE.getSort());
-        checkin.setCheckinTime(java.time.LocalDateTime.now());
-        // DDL 里 longitude / latitude / distance 没有默认值，必须显式给值
-        checkin.setLongitude(new java.math.BigDecimal("0.000000"));
-        checkin.setLatitude(new java.math.BigDecimal("0.000000"));
-        checkin.setDistance(0);
-        checkin.setIsAbnormal(0);
-        orderCheckinMapper.insert(checkin);
+    private void givenRequiredCheckins(long orderId, long companionId) {
+        java.util.Set<String> existing = orderCheckinMapper.selectList(
+                        com.baomidou.mybatisplus.core.toolkit.Wrappers.<OrderCheckin>lambdaQuery()
+                                .eq(OrderCheckin::getOrderId, orderId))
+                .stream().map(OrderCheckin::getNode).collect(java.util.stream.Collectors.toSet());
+        for (CheckinNode node : new CheckinNode[]{
+                CheckinNode.DEPART, CheckinNode.ARRIVE, CheckinNode.IN_CONSULT,
+                CheckinNode.LEAVE, CheckinNode.FINISH}) {
+            if (existing.contains(node.name())) {
+                continue;
+            }
+            OrderCheckin checkin = new OrderCheckin();
+            checkin.setOrderId(orderId);
+            checkin.setCompanionId(companionId);
+            checkin.setNode(node.name());
+            checkin.setNodeSort(node.getSort());
+            checkin.setCheckinTime(java.time.LocalDateTime.now());
+            // DDL 里 longitude / latitude / distance 没有默认值，必须显式给值
+            checkin.setLongitude(new java.math.BigDecimal("0.000000"));
+            checkin.setLatitude(new java.math.BigDecimal("0.000000"));
+            checkin.setDistance(0);
+            checkin.setIsAbnormal(0);
+            orderCheckinMapper.insert(checkin);
+        }
     }
 
     private String token(long userId, String role) {
@@ -279,7 +297,7 @@ class OrderFeeItemTest {
     void zeroAmountServiceItemShouldNotFallBackToDeclaredFee() throws Exception {
         // 0.00 的服务费明细只能从完成接口进来：录入接口的金额校验是 > 0，
         // 而 OrderCompleteDTO.fee 是 @DecimalMin("0.00")（真实场景：公益陪诊，不收服务费）
-        givenArriveCheckin(ACCEPTED_ORDER, COMPANION_OF_1007);
+        givenRequiredCheckins(ACCEPTED_ORDER, COMPANION_OF_1007);
         mockMvc.perform(post("/api/order/{id}/start", ACCEPTED_ORDER)
                         .header(AUTH_HEADER, token(COMPANION_OF_1007, RoleConstants.COMPANION)))
                 .andExpect(jsonPath("$.code").value(200));
@@ -312,7 +330,7 @@ class OrderFeeItemTest {
     @DisplayName("写入路径 · 完成订单随状态变更生成服务费明细，明细求和 == actual_fee")
     void completeShouldWriteServiceItemAndSum() throws Exception {
         // 1007（ACCEPTED，陪诊员 307）→ start → complete(fee=199.00)
-        givenArriveCheckin(ACCEPTED_ORDER, COMPANION_OF_1007);
+        givenRequiredCheckins(ACCEPTED_ORDER, COMPANION_OF_1007);
         mockMvc.perform(post("/api/order/{id}/start", ACCEPTED_ORDER)
                         .header(AUTH_HEADER, token(COMPANION_OF_1007, RoleConstants.COMPANION)))
                 .andExpect(jsonPath("$.code").value(200));

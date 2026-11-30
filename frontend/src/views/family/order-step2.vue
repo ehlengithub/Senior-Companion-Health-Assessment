@@ -4,7 +4,7 @@
  *
  * - 顶部 NlStepHeader 2-2-3
  * - 医院列表（名称 + 等级 chip + 地址文字，禁止地图）
- * - 科室选择（**后端 `OrderCreateDTO.department` 是 @NotBlank，缺了必然 400**）
+ * - 科室选择（ADR-0025 起**按服务类型条件必填**：陪诊类必填，代办类不显示）
  * - 日期横向滚动：今天 + 6 天
  * - 时段网格
  * - 底部固定「下一步」
@@ -14,11 +14,12 @@
  * 每个医院都带经纬度 —— 下单时必须一并提交，否则订单坐标为 NULL，
  * M5 打卡的距离校验会被静默跳过（详见该常量文件的注释）。
  */
-import { ref, computed } from 'vue'
+import { ref, reactive, computed, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { NlPageShell, NlStepHeader } from '@/components'
-import { HOSPITALS, DEPARTMENTS, estimateFee } from '@/constants/hospitals'
+import { HOSPITALS, DEPARTMENTS } from '@/constants/hospitals'
+import { quoteOrder } from '@/api/order'
 import { useOrderDraftStore } from '@/store/modules/orderDraft'
 import { confirmThen } from '@/utils/confirm'
 
@@ -131,7 +132,18 @@ const slotDisabled = computed(() => {
  * 页面刷新就没了 —— 这是刻意的隐私取舍，不是缺陷。</p>
  */
 function syncDraft() {
-  const hospital = hospitals.find((h) => h.code === selectedHospital.value)
+  // 代办类可能不需要医院（ADR-0025）：此时用「服务地址」构造一个与医院同形的对象，
+  // 让下游（step3 提交、打卡距离校验）不必为两种形态各写一套
+  const picked = selectedHospital.value
+    ? hospitals.find((h) => h.code === selectedHospital.value)
+    : null
+  const hospital = picked || {
+    code: '',
+    name: '',
+    address: addressInput.value.trim(),
+    longitude: coords.ready ? coords.lng : '',
+    latitude: coords.ready ? coords.lat : ''
+  }
   const date = dates.value[selectedDate.value]
   const slot = slots.find((s) => s.idx === selectedSlot.value)
   const visitTime = date && slot ? `${date.iso} ${slot.label}:00` : ''
@@ -157,15 +169,106 @@ function pickSlot(s) {
   syncDraft()
 }
 
-/** 当前选择对应的预估服务费（仅展示，提交时不传 fee 让后端算） */
-const previewFee = computed(() => {
+/**
+ * 服务类型（ADR-0025）：代办类没有科室、代送资料连医院都没有。
+ *
+ * 从草稿读，因为在 step1 就选定了 —— 走到这一步却没有 SKU 说明草稿被清过
+ * （刷新 / 直接访问），下面的 `next()` 会拦下来并退回 step1。
+ */
+const sku = computed(() => draft.serviceSku || null)
+const requiresDepartment = computed(() => !!sku.value?.requiresDepartment)
+const requiresHospital = computed(() => sku.value?.requiresHospital !== false)
+
+/* ---------- 服务地址（仅代送资料） ---------- */
+
+/** 没有医院时手填的服务地址；有医院时这一项不参与提交 */
+const addressInput = ref(draft.addressFallback || '')
+const locating = ref(false)
+/** 取到的坐标（成对）；只取到一半视为没取到 —— 后端也是这么判的 */
+const coords = reactive({ lng: '', lat: '', ready: false })
+
+function syncAddressFallback() {
+  draft.setAddressFallback(addressInput.value.trim())
+}
+
+/**
+ * 取一次当前位置当坐标。
+ *
+ * <p>不引入地图 SDK：一期只用坐标做打卡距离校验，显示文字地址就够了。
+ * 失败不弹错、不改已有值 —— 用户可能就是不想给定位。</p>
+ */
+function useCurrentLocation() {
+  if (!navigator.geolocation) {
+    ElMessage.warning('当前浏览器不支持定位，请直接填写地址')
+    return
+  }
+  locating.value = true
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      coords.lng = pos.coords.longitude.toFixed(6)
+      coords.lat = pos.coords.latitude.toFixed(6)
+      coords.ready = true
+      locating.value = false
+      ElMessage.success('已取到当前位置坐标')
+    },
+    () => {
+      locating.value = false
+      ElMessage.warning('取不到定位，可稍后重试或直接填写地址')
+    },
+    { timeout: 8000 }
+  )
+}
+
+/* ---------- 报价（ADR-0025）：金额只认后端 ---------- */
+
+/**
+ * 当前选择对应的服务费。
+ *
+ * ⚠️ 这里**不再有前端公式**。旧实现在本页用 `estimateFee` 镜像后端常量，
+ * 6 个 SKU × 两个时段之后这种镜像必然漂移；现在一律问后端 `GET /api/order/quote`，
+ * 与下单路径共用同一份口径（`ServiceSkuService#quote`）。
+ */
+const quote = ref(null)
+const quoteLoading = ref(false)
+/** 报价失败的原因（用于内联提示，不弹窗：用户改时间时会反复触发） */
+const quoteError = ref('')
+
+/** 把「日期 + 时段」拼成后端要的 yyyy-MM-dd HH:mm:ss */
+function currentVisitTime() {
   const d = dates.value[selectedDate.value]
   const s = slots.find((x) => x.idx === selectedSlot.value)
-  if (!d || !s) return null
-  const [h, m] = s.label.split(':').map(Number)
-  const dt = new Date(`${d.iso}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`)
-  return estimateFee(dt)
+  if (!d || !s) return ''
+  return `${d.iso} ${s.label}:00`
+}
+
+const previewFee = computed(() => quote.value?.finalFee || null)
+const offHoursHint = computed(() => {
+  if (!quote.value?.offHoursApplied) return ''
+  return quote.value.offHoursReason === 'WEEKEND' ? '（含周末加价）' : '（含夜间加价）'
 })
+
+async function refreshQuote() {
+  const visitTime = currentVisitTime()
+  if (!sku.value?.id || !visitTime) {
+    quote.value = null
+    quoteError.value = ''
+    return
+  }
+  quoteLoading.value = true
+  try {
+    quote.value = await quoteOrder({ serviceSkuId: sku.value.id, visitTime })
+    quoteError.value = ''
+  } catch {
+    // 报价失败不阻断选择：金额区显示「¥--」，但 `next()` 会拦住提交
+    quote.value = null
+    quoteError.value = '暂时算不出服务费，请稍后重试'
+  } finally {
+    quoteLoading.value = false
+  }
+}
+
+// 医院 / 科室 / 日期 / 时段任一变化都要重新报价 —— 时段决定是否触发夜间/周末加价
+watch([selectedDate, selectedSlot, sku], refreshQuote, { immediate: true })
 
 /** 回 step1 换就诊人（step2 / step3 都要让用户看得见「这一单是给谁下的」） */
 function changeElder() {
@@ -173,11 +276,20 @@ function changeElder() {
 }
 
 function next() {
-  if (!selectedHospital.value) {
+  if (!sku.value?.id) {
+    ElMessage.warning('请先选择服务类型')
+    router.replace('/family/order/step1')
+    return
+  }
+  if (requiresHospital.value && !selectedHospital.value) {
     ElMessage.warning('请选择医院')
     return
   }
-  if (!selectedDepartment.value) {
+  if (!requiresHospital.value && !addressInput.value.trim()) {
+    ElMessage.warning('请填写服务地址')
+    return
+  }
+  if (requiresDepartment.value && !selectedDepartment.value) {
     ElMessage.warning('请选择就诊科室')
     return
   }
@@ -195,14 +307,27 @@ function next() {
     return
   }
 
-  const hospital = hospitals.find((h) => h.code === selectedHospital.value)
+  // 代办类可能不需要医院（ADR-0025）：此时用「服务地址」构造一个与医院同形的对象，
+  // 让下游（step3 提交、打卡距离校验）不必为两种形态各写一套
+  const picked = selectedHospital.value
+    ? hospitals.find((h) => h.code === selectedHospital.value)
+    : null
+  const hospital = picked || {
+    code: '',
+    name: '',
+    address: addressInput.value.trim(),
+    longitude: coords.ready ? coords.lng : '',
+    latitude: coords.ready ? coords.lat : ''
+  }
   const date = dates.value[selectedDate.value]
   const slot = slots.find((s) => s.idx === selectedSlot.value)
   // 后端 visitTime 是 LocalDateTime，Jackson 默认按 "yyyy-MM-dd HH:mm:ss" 反序列化
   const visitTime = `${date.iso} ${slot.label}:00`
 
   draft.setElder(elderId.value, draft.elderName)
-  draft.setVisit(hospital, selectedDepartment.value, visitTime)
+  // 不需要科室的 SKU 显式存空串：留着上一步的值会把它当成「用户填过」提交
+  draft.setAddressFallback(addressInput.value.trim())
+  draft.setVisit(hospital, requiresDepartment.value ? selectedDepartment.value : '', visitTime)
 
   // 把就诊人 id 带到 step3：step3 提交前要拿它与草稿交叉核对
   router.push({ path: '/family/order/step3', query: { elderId: elderId.value } })
@@ -251,8 +376,8 @@ onBeforeRouteLeave(async (to) => {
       </div>
     </section>
 
-    <!-- 医院列表 -->
-    <section class="block">
+    <!-- 医院列表（ADR-0025：只有「代送资料」可以没有医院，其余 SKU 必选） -->
+    <section v-if="requiresHospital" class="block">
       <h2 class="nl-h2 block__title">选择医院</h2>
       <ul role="list" class="hospital-list">
         <li
@@ -278,8 +403,31 @@ v-for="h in hospitals" :key="h.code" role="button" tabindex="0"
       </ul>
     </section>
 
-    <!-- 科室 -->
-    <section class="block">
+    <!-- 服务地址（ADR-0025：仅「代送资料」没有医院，需要手填） -->
+    <section v-if="!requiresHospital" class="block">
+      <h2 class="nl-h2 block__title">服务地址</h2>
+      <p class="nl-caption nl-text-muted">
+        请填写取送地点。留下坐标能让陪诊员打卡时判定「是否到达」——不填则这项校验会被跳过。
+      </p>
+      <el-input
+        v-model="addressInput"
+        type="textarea"
+        :rows="2"
+        maxlength="200"
+        show-word-limit
+        placeholder="如：海口市美兰区某小区 3 号楼 2 单元"
+        @blur="syncAddressFallback"
+      />
+      <el-button text type="primary" :loading="locating" @click="useCurrentLocation">
+        用当前位置作为服务地址坐标
+      </el-button>
+      <span v-if="coords.ready" class="nl-caption nl-text-muted is-num">
+        已取到坐标 {{ coords.lng }}, {{ coords.lat }}
+      </span>
+    </section>
+
+    <!-- 科室（ADR-0025：代办类不显示 —— 代取药没有「就诊科室」这一说） -->
+    <section v-if="requiresDepartment" class="block">
       <h2 class="nl-h2 block__title">就诊科室</h2>
       <div class="chips">
         <button
@@ -340,8 +488,9 @@ v-for="s in slots" :key="s.idx" role="button" tabindex="0"
     <template #cta>
       <div class="cta">
         <span v-if="previewFee" class="cta__fee is-num">
-          预估服务费 <strong>¥{{ previewFee }}</strong>
+          服务费 <strong>¥{{ previewFee }}</strong>{{ offHoursHint }}
         </span>
+        <span v-else-if="quoteError" class="cta__fee cta__fee--error">{{ quoteError }}</span>
         <el-button type="primary" size="large" round class="cta__btn" @click="next">
           下一步
         </el-button>
@@ -366,6 +515,11 @@ v-for="s in slots" :key="s.idx" role="button" tabindex="0"
     strong {
       font-size: var(--nl-font-h3);
       color: var(--nl-primary-text);
+    }
+
+    /* 报价失败用警示色，与「算出来了但更贵」区分开 */
+    &--error {
+      color: var(--nl-danger);
     }
   }
 

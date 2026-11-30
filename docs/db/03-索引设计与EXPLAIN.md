@@ -39,6 +39,8 @@
 | `companion_profile` | `idx_order_count` | 普通 | `order_count` | 按接单量排序（榜单） |
 | `companion_available_slot` | `idx_companion_weekday` | 普通 | `companion_id`, `weekday`, `deleted` | 支撑业务查询条件 |
 | `companion_available_slot` | `idx_companion_id` | 普通 | `companion_id` | 查某陪诊员的全部相关记录 |
+| `service_sku` | `uk_sku_code` | 唯一 | `sku_code` | 支撑业务查询条件 |
+| `service_sku` | `idx_status_sort` | 普通 | `status`, `sort_no` | 支撑业务查询条件 |
 | `companion_order` | `uk_order_no` | 唯一 | `order_no` | 订单号唯一 + 按订单号查询 |
 | `companion_order` | `idx_status_create` | 普通 | `status`, `create_time` | 按状态 + 下单时间分页 |
 | `companion_order` | `idx_status_visit` | 普通 | `status`, `visit_time` | 订单大厅：status='PENDING' AND visit_time>NOW() ORDER BY visit_time |

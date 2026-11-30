@@ -62,6 +62,7 @@ M4 和 M3 一样，权限不是一个注解就能说完的，而是**三段式**
 | `elderName` | String | 脱敏 `张*海` | 脱敏 | **全名** |
 | `elderAge` | Integer | ✓ | ✓ | ✓ |
 | `hospital` / `department` | String | ✓ | ✓ | ✓ |
+| `serviceType` / `serviceTypeLabel` | String | ✓ | ✓ | ✓ |
 | `visitTime` | String | ✓ | ✓ | ✓ |
 | `status` / `statusLabel` | String | ✓ | ✓ | ✓ |
 | `fee` | String（两位小数） | ✓ | ✓ | ✓ |
@@ -110,6 +111,12 @@ M4 和 M3 一样，权限不是一个注解就能说完的，而是**三段式**
 
 **为什么 `fee` 是字符串**：JS 的 `Number` 表示 `128.00` 会变成 `128`，
 前端再格式化就有出现浮点误差的机会 —— 而对账场景下「差一分钱」是要被追问的。
+
+**`serviceType` 三套口径都返回（ADR-0025）**：它决定「这单是什么服务」，
+家属在列表上要区分「代取药」与「陪诊」，陪诊员在大厅要判断这单自己接不接。
+它是 code（如 `PICKUP_MEDICINE`）而不是中文，`serviceTypeLabel` 给中文；
+两个字段都**不含任何隐私信息**，所以不存在脱敏问题。
+`department` 对代办类是 `NULL`，前端不得渲染成「科室：null」。
 
 ---
 
@@ -211,6 +218,101 @@ M4 和 M3 一样，权限不是一个注解就能说完的，而是**三段式**
 
 ---
 
+## 二·补二、服务 SKU 与报价（ADR-0025）
+
+平台提供 **6 种服务商品**（`service_sku`），一单一 SKU，**不做组合套餐**。
+`service_sku` 是价格与履约规则的唯一真源；订单只存三个快照字段（`service_skuId` / `serviceType` / 落库的 `fee`）。
+
+### 一期 SKU 清单
+
+| `skuCode` | 名称 | 基础价 | 夜间/周末加价 | 参考时长 | 必填打卡节点 | 需科室 | 需医院 | 打卡距离阈值 |
+|---|---|---|---|---|---|---|---|---|
+| `ESCORT` | 全程陪诊 | 128.00 | 30.00 | 240 分钟 | `出发,到院,就诊中,取药,离院,完成` | 是 | 是 | 2000 m |
+| `HALF` | 半程陪同 | 98.00 | 30.00 | 120 分钟 | `出发,到院,就诊中,离院,完成` | 是 | 是 | 2000 m |
+| `SHORT` | 短时陪诊 | 78.00 | 30.00 | 120 分钟 | `出发,到院,就诊中,完成` | 是 | 是 | 2000 m |
+| `PICKUP_REPORT` | 代取报告 | 68.00 | 0.00 | 90 分钟 | `出发,到院,完成` | 否 | 是 | 5000 m |
+| `PICKUP_MEDICINE` | 代取药 | 88.00 | 0.00 | 90 分钟 | `出发,到院,完成` | 否 | 是 | 5000 m |
+| `DELIVER_DOC` | 代送资料 | 58.00 | 0.00 | 60 分钟 | `出发,到院,完成` | 否 | **否** | 5000 m |
+
+> 代办类（`PICKUP_*` / `DELIVER_DOC`）的 `offHoursExtra = 0`：跑腿服务夜间或周末不额外加价。
+> 代办类不要求科室（`requiresDepartment = false`）—— 代取药没有「就诊科室」这一说；
+> `DELIVER_DOC` 连医院都不要求（`requiresHospital = false`），其余 5 个 SKU 都要填医院。
+>
+> **不做代问诊、手术陪同**：前者交付价值天然是「转述医生结论」，与「不做诊断」红线冲突；
+> 后者时长不可预估且无责任划分依据。决策与完整理由见
+> [ADR-0025](../adr/0025-service-sku-packaging.md) §不在范围。
+
+### 1. 服务商品列表
+
+`GET /api/order/skus`　权限：已登录（FAMILY / COMPANION / ADMIN / ELDER 均可读：价格是公开信息）
+
+请求参数：`onlyEnabled`（Boolean，默认 `true`）。
+
+`data`：`ServiceSkuVO[]`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | Long | SKU ID，下单时传 `serviceSkuId` |
+| `skuCode` | String | 如 `PICKUP_MEDICINE` |
+| `name` | String | 展示名 |
+| `basePrice` | String | 基础价，两位小数字符串 |
+| `offHoursExtra` | String | 夜间/周末加价 |
+| `durationMinutes` | Integer | 参考时长 |
+| `requiredNodes` | String[] | 必填打卡节点枚举名 |
+| `requiresDepartment` / `requiresHospital` | Boolean | 下单是否必填科室 / 医院 |
+| `checkinMaxDistanceMeters` | Integer | 打卡距离阈值 |
+| `sortNo` | Integer | 展示排序 |
+
+### 2. 下单前报价
+
+`GET /api/order/quote`　权限：**FAMILY**
+
+| 参数 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `serviceSkuId` | Long | ✓ | SKU ID |
+| `visitTime` | String | ✓ | `yyyy-MM-dd HH:mm:ss` |
+
+`data`：`OrderQuoteVO`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `serviceSkuId` / `skuCode` / `skuName` | Long / String / String | 回显 |
+| `basePrice` | String | 该 SKU 基础价 |
+| `offHoursExtra` | String | 该 SKU 加价额 |
+| `offHoursApplied` | Boolean | 本次是否触发加价 |
+| `offHoursReason` | String | 触发原因（`WEEKEND` / `NIGHT` / `NONE`） |
+| `finalFee` | String | **最终服务费** = `basePrice + (offHoursApplied ? offHoursExtra : 0)` |
+
+**口径与下单完全同源**：报价接口与 `POST /api/order` 共用 `ServiceSkuService#quote`，
+不会出现「页面显示 88、入库 98」。
+
+> ⚠️ 报价接口只做**金额计算**，不校验 `visitTime` 是否早于当前时间 ——
+> 用户在选择页反复调时间时，因为「时间已过」而整块报价报错是噪音。
+> 时间合法性由 `POST /api/order` 的 `3005` 兜底。
+
+错误：3013 SKU 不存在或已停用 · 400 参数不合法
+
+### 4. 大厅运营配置
+
+`GET /api/order/hall/config`　权限：**COMPANION**
+
+`data`：`{ "highFeeThreshold": 150 }`
+
+- 阈值来自运营参数 `hall.high-fee-threshold`（管理端可在线调整、热生效，
+  见 [08-admin.md](./08-admin.md) §28.2）。
+- **为什么不让前端写死**：上服务 SKU 之后，同一个金额在不同服务类型下含义完全不同
+  （全程陪诊的高额与代取药的高额没有可比性），阈值会随定价策略漂移。
+- **不改分页语义**：「高额」仍只过滤当前页，页面文案已显式说明。
+
+### 3. 下单快照与前端职责
+
+- 下单请求传 `serviceSkuId`，**不传 `fee`**；`fee` 由后端按上面公式算出并写入订单。
+- `fee` 是**下单瞬间的快照**：管理员日后改 `service_sku.base_price`，历史订单金额不变。
+- 前端**不持有任何价格公式**（`frontend/src/constants/hospitals.js` 的 `estimateFee` 已删除），
+  只展示后端给的数。
+
+---
+
 ## 三、接口列表
 
 | # | 方法 | 路径 | 权限 | 说明 |
@@ -229,8 +331,11 @@ M4 和 M3 一样，权限不是一个注解就能说完的，而是**三段式**
 | 12 | GET | `/api/order/{id}/fee-items` | 已登录（须为相关方） | 费用明细与分组合计（ADR-0009） |
 | 13 | POST | `/api/order/{id}/urge` | FAMILY（本单下单人） | 催促接单（V3.1） |
 | 14 | GET | `/api/order/{id}/fulfillment` | 已登录（须为相关方） | 履约详情：风险等级 + 事件流水（V3.1） |
+| 15 | GET | `/api/order/skus` | 已登录 | 服务商品列表（ADR-0025） |
+| 16 | GET | `/api/order/quote` | FAMILY | 下单前报价（ADR-0025） |
+| 17 | GET | `/api/order/hall/config` | COMPANION | 大厅运营配置：「高额」阈值（ADR-0025） |
 
-> **路径顺序**：`/hall` 必须注册在 `/{id}` 之前，否则 `hall` 会被当成订单 ID 解析。
+> **路径顺序**：`/hall`、`/hall/config`、`/skus`、`/quote` 必须注册在 `/{id}` 之前，否则会被当成订单 ID 解析。
 
 ---
 
@@ -242,13 +347,19 @@ M4 和 M3 一样，权限不是一个注解就能说完的，而是**三段式**
 
 | 字段 | 类型 | 必填 | 约束 | 说明 |
 |---|---|---|---|---|
+| `serviceSkuId` | Long | ✓ | 必须是**启用**的 SKU（否则 `3013`） | 服务商品（ADR-0025）。一期 6 个：全程陪诊 / 半程陪同 / 短时陪诊 / 代取报告 / 代取药 / 代送资料 |
 | `elderId` | Long | ✓ | **须为当前家属绑定的老人**（`elder_profile.id`，不是 `user_id`） | 就诊老人 |
-| `hospital` | String | ✓ | ≤ 100 字符 | 医院名称 |
-| `department` | String | ✓ | ≤ 50 字符 | 科室 |
-| `visitTime` | String | ✓ | `yyyy-MM-dd HH:mm:ss`，**必须晚于当前时间** | 就诊时间 |
-| `address` | String | ✓ | ≤ 200 字符 | 医院地址（文字描述） |
+| `hospital` | String | 条件 | ≤ 100 字符；`requiresHospital = true` 的 SKU 必填，`DELIVER_DOC` 可不传 | 医院名称 |
+| `department` | String | 条件 | ≤ 50 字符；`requiresDepartment = true` 的 SKU 必填，代办类不传（库内为 `NULL`） | 科室 |
+| `visitTime` | String | ✓ | `yyyy-MM-dd HH:mm:ss`，**必须晚于当前时间** | 预约时间（代办类即取送时间） |
+| `address` | String | ✓ | ≤ 200 字符 | **服务地址**：陪诊类填医院地址；代办类填取送地点 |
+| `longitude` / `latitude` | BigDecimal | 建议 ✓ | 成对出现，只传一个视为未传 | 服务地址坐标。**不传则该单打卡 `4001` 永不触发**（距离校验被静默跳过），代办类尤其建议必传 |
 | `remark` | String | 否 | ≤ 500 字符 | 备注 |
-| `fee` | BigDecimal | 否 | ≥ 0，最多两位小数 | 服务费，不传则由后端按规则计算 |
+| `fee` | BigDecimal | 否 | ≥ 0，最多两位小数 | 服务费。**一期前端不传**，由后端按 SKU 快照价计算；传了就按传的算（历史兼容） |
+
+**`hospital` / `department` 由「DTO 上 @NotBlank」改为「服务端按 SKU 判定」**：
+代办类没有科室、`DELIVER_DOC` 没有医院。若继续在 DTO 上要求非空，家属只能瞎选一个假科室，
+库里就会攒下「代取药的科室是心血管内科」这种没人能解释的数据。
 
 **刻意没有 `familyId`，也没有 `status`**：下单人一律取自令牌，初始状态由服务端写死为 `PENDING`。
 把「谁是下单人」交给前端决定，等于允许家属以别人名义下单；
@@ -256,12 +367,16 @@ M4 和 M3 一样，权限不是一个注解就能说完的，而是**三段式**
 
 ```json
 {
+  "serviceSkuId": 1,
   "elderId": 401,
   "hospital": "海南省人民医院",
   "department": "心血管内科",
   "visitTime": "2026-09-20 09:30:00",
   "address": "海南省海口市秀英区秀华路19号 门诊大楼3楼",
+  "longitude": 110.311200,
+  "latitude": 20.021500,
   "remark": "老人听力不好，请大声沟通；需协助取药"
+}
 }
 ```
 
@@ -288,10 +403,11 @@ M4 和 M3 一样，权限不是一个注解就能说完的，而是**三段式**
 
 | code | 场景 |
 |---|---|
-| 400 | 参数校验失败（缺老人 / 医院 / 科室 / 时间 / 地址） |
+| 400 | 参数校验失败（缺老人 / 时间 / 地址；或该 SKU 必填的医院 / 科室未填） |
 | 2001 | `elderId` 对应的档案不存在 |
 | 2006 | 该老人不在当前家属名下（**归属校验**） |
 | 3005 | 就诊时间早于当前时间 |
+| 3013 | `serviceSkuId` 不存在或已停用 |
 | 403 | 非 FAMILY 角色 / ELDER 老人只读拦截 |
 
 ### 实现要点
@@ -300,9 +416,14 @@ M4 和 M3 一样，权限不是一个注解就能说完的，而是**三段式**
   用 Redis `INCR` 而不是「查当天最大订单号 + 1」：后者在并发下两个请求会读到同一个最大值，
   然后一起撞上 `uk_order_no` 唯一索引 —— 下单接口在高峰期随机失败，且失败原因对用户完全不可理解。
   序列 key `order:seq:{yyyyMMdd}` 按天分桶并设 2 天 TTL，跨零点自动从 1 重新开始，不需要清理任务。
-- **服务费规则**（`fee` 不传时）：工作日 08:00–18:00 收 `128.00`；
-  **夜间（18 点后或 8 点前）或周末加 `30.00`** → `158.00`。
+- **服务费规则**（`fee` 不传时）：按订单所属 SKU 计算 ——
+  `fee = sku.base_price + (夜间或周末 ? sku.off_hours_extra : 0)`，见 §二·补二 的 SKU 表。
+  夜间 = `hour >= 18 || hour < 8`，周末 = 周六 / 周日。
   规则写在后端而不是前端：价格若由前端决定，改价就得等前端发版，而且用户改一个请求体就能改价。
+  > 一期接入 SKU 前只有一种服务，公式等价于「工作日白天 `128.00`、夜间或周末 `158.00`」，
+  > 与历史订单口径一致；`V19` 迁移把存量订单的 `service_type` 统一回填为 `ESCORT`。
+- **`service_type` 与 `service_sku_id` 双写**：前者是 code 快照（永远答得出「当时是什么服务」），
+  后者是关联（便于统计与配置追溯）。SKU 停用或被改价都不影响已下单的订单。
 - 初始 `version = 0`，`payment_status = 'UNPAID'`，`arbitrate_flag = 0`。
 - 创建成功写一条 `order_status_log`（`null → PENDING`，备注「下单成功」）。
 - **未实现**：向陪诊员推送站内信属于 M8，M4 不含。

@@ -18,7 +18,9 @@ import org.company.nianglin.dto.OrderCreateDTO;
 import org.company.nianglin.dto.OrderHallQuery;
 import org.company.nianglin.dto.OrderQuery;
 import org.company.nianglin.dto.OrderRejectDTO;
+import org.company.nianglin.constant.CheckinNode;
 import org.company.nianglin.entity.CompanionOrder;
+import org.company.nianglin.entity.OrderCheckin;
 import org.company.nianglin.entity.CompanionProfile;
 import org.company.nianglin.entity.ElderProfile;
 import org.company.nianglin.entity.OrderRejectLog;
@@ -72,6 +74,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -102,6 +105,8 @@ class OrderServiceTest {
     private static final Long COMPANION_ID = 301L;
     private static final Long OTHER_COMPANION_ID = 302L;
     private static final Long ORDER_ID = 2001L;
+    /** ADR-0025：全程陪诊 SKU（128 + 夜间/周末 30），与种子数据同一口径 */
+    private static final Long SKU_ID = 1L;
 
     @Mock
     private CompanionOrderMapper orderMapper;
@@ -152,6 +157,16 @@ class OrderServiceTest {
     @Mock
     private OrderCheckinMapper orderCheckinMapper;
 
+    /** ADR-0025 服务 SKU：下单要按 SKU 算价与判定必填项 */
+    @Mock
+    private org.company.nianglin.mapper.ServiceSkuMapper serviceSkuMapper;
+
+    /**
+     * 用**真实实现**而不是 mock：本类有好几条用例验的正是「工作日 128 / 夜间或周末 158」
+     * 这个计价公式，mock 掉等于把被测对象掏空（与 transitionService 同一取舍）。
+     */
+    private ServiceSkuService serviceSkuService;
+
     private OrderServiceImpl orderService;
 
     @BeforeEach
@@ -165,11 +180,15 @@ class OrderServiceTest {
         OrderTransitionService transitionService = new OrderTransitionServiceImpl(
                 orderMapper, statusLogMapper, companionProfileMapper, sysUserMapper);
 
+        serviceSkuService = new org.company.nianglin.service.impl.ServiceSkuServiceImpl(serviceSkuMapper);
+
         orderService = new OrderServiceImpl(orderMapper, statusLogMapper, rejectLogMapper,
                 elderProfileMapper, companionProfileMapper, sysUserMapper, orderReadMapper,
                 elderService, messageService, redisTemplate, new ObjectMapper(),
                 transitionService, orderFeeItemService, fulfillmentService, new FulfillmentProperties(),
-                matchingService, new MatchingProperties(), orderCheckinMapper);
+                matchingService, new MatchingProperties(), orderCheckinMapper,
+                // ADR-0025 服务 SKU：真实实现 + mock 的 Mapper，见上方字段注释
+                serviceSkuService, serviceSkuMapper);
     }
 
     @AfterEach
@@ -186,6 +205,8 @@ class OrderServiceTest {
     void createShouldRejectPastVisitTime() {
         loginAs(RoleConstants.FAMILY, FAMILY_ID);
         given(elderService.requireAccessible(ELDER_ID)).willReturn(elderProfile());
+
+        stubSku();
 
         OrderCreateDTO dto = createDto(LocalDateTime.now().minusHours(1), null);
 
@@ -303,6 +324,7 @@ class OrderServiceTest {
     void createShouldFailFastWhenRedisUnavailable() {
         loginAs(RoleConstants.FAMILY, FAMILY_ID);
         given(elderService.requireAccessible(ELDER_ID)).willReturn(elderProfile());
+        stubSku();
         given(redisTemplate.opsForValue()).willReturn(valueOperations);
         given(valueOperations.increment(anyString())).willReturn(null);
 
@@ -799,8 +821,10 @@ class OrderServiceTest {
         given(companionProfileMapper.selectList(any()))
                 .willReturn(List.of(companionProfile(AuditStatus.APPROVED)));
         given(orderMapper.selectById(ORDER_ID)).willReturn(inServiceOrder());
-        // P0-3：完成服务前须有「到院」/「完成」打卡，否则回 3012
-        given(orderCheckinMapper.selectCount(any())).willReturn(1L);
+        // P0-3 + ADR-0025：完成服务前须齐备该 SKU 的必填节点（ESCORT = 6 个，
+        // 这里只把「到院 / 完成」两条塞回去即可通过校验 —— 其余节点缺失只是因为夹具没造）
+        given(orderCheckinMapper.selectList(any())).willReturn(List.of(
+                checkinRow(CheckinNode.ARRIVE), checkinRow(CheckinNode.FINISH)));
         given(orderMapper.updateById(any(CompanionOrder.class))).willReturn(1);
 
         OrderCompleteDTO dto = new OrderCompleteDTO();
@@ -826,8 +850,10 @@ class OrderServiceTest {
         given(companionProfileMapper.selectList(any()))
                 .willReturn(List.of(companionProfile(AuditStatus.APPROVED)));
         given(orderMapper.selectById(ORDER_ID)).willReturn(inServiceOrder());
-        // P0-3：完成服务前须有「到院」/「完成」打卡，否则回 3012
-        given(orderCheckinMapper.selectCount(any())).willReturn(1L);
+        // P0-3 + ADR-0025：完成服务前须齐备该 SKU 的必填节点（ESCORT = 6 个，
+        // 这里只把「到院 / 完成」两条塞回去即可通过校验 —— 其余节点缺失只是因为夹具没造）
+        given(orderCheckinMapper.selectList(any())).willReturn(List.of(
+                checkinRow(CheckinNode.ARRIVE), checkinRow(CheckinNode.FINISH)));
         given(orderMapper.updateById(any(CompanionOrder.class))).willReturn(1);
 
         OrderCompleteDTO dto = new OrderCompleteDTO();
@@ -1081,7 +1107,29 @@ class OrderServiceTest {
     }
 
     /** 下单链路上必需的桩：老人归属通过 + Redis 给出序列号 + insert 回填主键 */
+    /**
+     * ADR-0025：下单先取 SKU（价格与两个必填开关的来源）。
+     *
+     * <p>用 {@code lenient()} 是因为部分用例（如越权 2006）在取 SKU 之前就抛了，
+     * 严格模式下会被判成「多余的 stub」。</p>
+     */
+    private void stubSku() {
+        org.company.nianglin.entity.ServiceSku sku = new org.company.nianglin.entity.ServiceSku();
+        sku.setId(SKU_ID);
+        sku.setSkuCode("ESCORT");
+        sku.setName("全程陪诊");
+        sku.setBasePrice(new BigDecimal("128.00"));
+        sku.setOffHoursExtra(new BigDecimal("30.00"));
+        sku.setRequiresDepartment(1);
+        sku.setRequiresHospital(1);
+        sku.setCheckinMaxDistanceMeters(2000);
+        sku.setStatus(1);
+        sku.setRequiredNodes("DEPART,ARRIVE,IN_CONSULT,TAKE_MEDICINE,LEAVE,FINISH");
+        lenient().when(serviceSkuMapper.selectById(SKU_ID)).thenReturn(sku);
+    }
+
     private void stubCreateHappyPath() {
+        stubSku();
         given(elderService.requireAccessible(ELDER_ID)).willReturn(elderProfile());
         given(redisTemplate.opsForValue()).willReturn(valueOperations);
         given(valueOperations.increment(anyString())).willReturn(7L);
@@ -1150,8 +1198,18 @@ class OrderServiceTest {
         return captor.getValue();
     }
 
+    /** 一条打卡记录（ADR-0025 起完结校验要读节点集合，不再是 selectCount） */
+    private static OrderCheckin checkinRow(CheckinNode node) {
+        OrderCheckin row = new OrderCheckin();
+        row.setOrderId(ORDER_ID);
+        row.setNode(node.name());
+        row.setNodeSort(node.getSort());
+        return row;
+    }
+
     private OrderCreateDTO createDto(LocalDateTime visitTime, BigDecimal fee) {
         OrderCreateDTO dto = new OrderCreateDTO();
+        dto.setServiceSkuId(SKU_ID);
         dto.setElderId(ELDER_ID);
         dto.setHospital("海南省人民医院");
         dto.setDepartment("心血管内科");

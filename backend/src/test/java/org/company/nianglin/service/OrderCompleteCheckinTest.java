@@ -7,6 +7,7 @@ import org.company.nianglin.common.ResultCode;
 import org.company.nianglin.config.FulfillmentProperties;
 import org.company.nianglin.config.MatchingProperties;
 import org.company.nianglin.constant.AuditStatus;
+import org.company.nianglin.constant.CheckinNode;
 import org.company.nianglin.constant.OrderStatus;
 import org.company.nianglin.constant.PaymentStatus;
 import org.company.nianglin.constant.RoleConstants;
@@ -14,11 +15,13 @@ import org.company.nianglin.dto.OrderCompleteDTO;
 import org.company.nianglin.entity.CompanionOrder;
 import org.company.nianglin.entity.CompanionProfile;
 import org.company.nianglin.entity.OrderCheckin;
+import org.company.nianglin.entity.ServiceSku;
 import org.company.nianglin.exception.BusinessException;
 import org.company.nianglin.mapper.CompanionOrderMapper;
 import org.company.nianglin.mapper.CompanionProfileMapper;
 import org.company.nianglin.mapper.OrderCheckinMapper;
 import org.company.nianglin.mapper.OrderStatusLogMapper;
+import org.company.nianglin.mapper.ServiceSkuMapper;
 import org.company.nianglin.mapper.SysUserMapper;
 import org.company.nianglin.security.LoginUser;
 import org.company.nianglin.service.impl.OrderServiceImpl;
@@ -46,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -70,6 +74,12 @@ class OrderCompleteCheckinTest {
     private static final Long COMPANION_ID = 301L;
     private static final Long FAMILY_ID = 101L;
     private static final Long ORDER_ID = 2001L;
+    private static final Long SKU_ID = 1L;
+    /** 全程陪诊：6 个节点全要 */
+    private static final String ESCORT_REQUIRED =
+            "DEPART,ARRIVE,IN_CONSULT,TAKE_MEDICINE,LEAVE,FINISH";
+    /** 代办类：只要 出发/到院/完成 */
+    private static final String PICKUP_REQUIRED = "DEPART,ARRIVE,FINISH";
 
     @Mock
     private CompanionOrderMapper orderMapper;
@@ -92,6 +102,12 @@ class OrderCompleteCheckinTest {
     @Mock
     private OrderCheckinMapper orderCheckinMapper;
 
+    @Mock
+    private ServiceSkuService serviceSkuService;
+
+    @Mock
+    private ServiceSkuMapper serviceSkuMapper;
+
     private OrderServiceImpl orderService;
 
     @BeforeEach
@@ -105,7 +121,9 @@ class OrderCompleteCheckinTest {
                 null, companionProfileMapper, sysUserMapper, null,
                 null, messageService, null, new ObjectMapper(),
                 transitionService, orderFeeItemService, null, new FulfillmentProperties(),
-                null, new MatchingProperties(), orderCheckinMapper);
+                null, new MatchingProperties(), orderCheckinMapper,
+                // ADR-0025 服务 SKU：本类自己 provide，见下方 SKU 用例
+                serviceSkuService, serviceSkuMapper);
     }
 
     @AfterEach
@@ -116,8 +134,8 @@ class OrderCompleteCheckinTest {
     @Test
     @DisplayName("没有任何打卡时完成 → 3012，且不写入任何状态变更")
     void completeWithoutCheckinShouldBeRejected() {
-        givenCompanionAndOrder();
-        given(orderCheckinMapper.selectCount(any())).willReturn(0L);
+        givenCompanionAndOrder(ESCORT_REQUIRED);
+        given(orderCheckinMapper.selectList(any())).willReturn(List.of());
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> orderService.complete(ORDER_ID, new OrderCompleteDTO()));
@@ -130,41 +148,62 @@ class OrderCompleteCheckinTest {
     @Test
     @DisplayName("只有「出发」打卡时完成仍 → 3012（凭证链不能断在关键节点，不是「有打卡就过」）")
     void completeWithOnlyDepartCheckinShouldBeRejected() {
-        givenCompanionAndOrder();
-        given(orderCheckinMapper.selectCount(any())).willReturn(0L);
+        givenCompanionAndOrder(ESCORT_REQUIRED);
+        given(orderCheckinMapper.selectList(any()))
+                .willReturn(List.of(checkin(CheckinNode.DEPART)));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> orderService.complete(ORDER_ID, new OrderCompleteDTO()));
+
+        // 动态文案必须点出「缺哪几个」，而不是一句笼统的「请先打卡」
+        assertTrue(ex.getMessage().contains("到院"), "缺失节点要写进文案：" + ex.getMessage());
+        assertTrue(ex.getMessage().contains("完成"), "缺失节点要写进文案：" + ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("必填节点集从 SKU 读：查询条件必须是该 SKU 的 required_nodes，不是写死的两节点")
+    void requiredNodesShouldComeFromSku() {
+        // 代办类（代取报告）只要求 出发/到院/完成 —— 不得再查「就诊中」「取药」
+        givenCompanionAndOrder(PICKUP_REQUIRED);
+        given(orderCheckinMapper.selectList(any())).willReturn(List.of());
 
         assertThrows(BusinessException.class,
                 () -> orderService.complete(ORDER_ID, new OrderCompleteDTO()));
 
-        // 断言查询口径本身：只认「到院」与「完成」两个节点，不得把「出发」算进来
         ArgumentCaptor<Wrapper<OrderCheckin>> captor = wrapperCaptor();
-        verify(orderCheckinMapper).selectCount(captor.capture());
+        verify(orderCheckinMapper).selectList(captor.capture());
         AbstractWrapper<?, ?, ?> wrapper = (AbstractWrapper<?, ?, ?>) captor.getValue();
         // 先渲染一次 SQL —— MyBatis-Plus 的 IN 条件值是在渲染时才写进参数表的
         wrapper.getSqlSegment();
         String nodes = String.valueOf(wrapper.getParamNameValuePairs().values());
-        assertTrue(nodes.contains("ARRIVE"), "必须查「到院」打卡：" + nodes);
-        assertTrue(nodes.contains("FINISH"), "必须查「完成」打卡：" + nodes);
-        assertTrue(!nodes.contains("DEPART"), "「出发」打卡不能证明到院：" + nodes);
+        assertTrue(nodes.contains("DEPART"), "代办单必须先「出发」：" + nodes);
+        assertTrue(nodes.contains("ARRIVE"), "代办单必须「到达」：" + nodes);
+        assertTrue(nodes.contains("FINISH"), "代办单必须「完成」：" + nodes);
+        assertTrue(!nodes.contains("IN_CONSULT"), "代办没有就诊行为：" + nodes);
+        assertTrue(!nodes.contains("TAKE_MEDICINE"), "代办不打卡取药：" + nodes);
     }
 
     @Test
-    @DisplayName("有「到院」打卡时完成 → 成功")
-    void completeWithArriveCheckinShouldSucceed() {
-        givenCompanionAndOrder();
-        given(orderCheckinMapper.selectCount(any())).willReturn(1L);
-        given(orderMapper.updateById(any(CompanionOrder.class))).willReturn(1);
+    @DisplayName("全程陪诊只打了 3 个代办节点 → 3012（不能拿代办口径完结陪诊单）")
+    void escortRequiresAllNodes() {
+        givenCompanionAndOrder(ESCORT_REQUIRED);
+        // 只打了代办那三个节点
+        given(orderCheckinMapper.selectList(any())).willReturn(List.of(
+                checkin(CheckinNode.DEPART), checkin(CheckinNode.ARRIVE), checkin(CheckinNode.FINISH)));
 
-        var result = orderService.complete(ORDER_ID, new OrderCompleteDTO());
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> orderService.complete(ORDER_ID, new OrderCompleteDTO()));
 
-        assertEquals(OrderStatus.COMPLETED.name(), result.getStatus());
+        assertEquals(ResultCode.ORDER_CHECKIN_REQUIRED.getCode(), ex.getCode());
+        assertTrue(ex.getMessage().contains("就诊中"), "缺的节点要写进文案：" + ex.getMessage());
     }
 
     @Test
-    @DisplayName("有「完成」打卡时完成 → 成功")
-    void completeWithFinishCheckinShouldSucceed() {
-        givenCompanionAndOrder();
-        given(orderCheckinMapper.selectCount(any())).willReturn(1L);
+    @DisplayName("代办单只打 出发/到院/完成 → 完成成功")
+    void pickupOrderWithRequiredNodesShouldSucceed() {
+        givenCompanionAndOrder(PICKUP_REQUIRED);
+        given(orderCheckinMapper.selectList(any())).willReturn(List.of(
+                checkin(CheckinNode.DEPART), checkin(CheckinNode.ARRIVE), checkin(CheckinNode.FINISH)));
         given(orderMapper.updateById(any(CompanionOrder.class))).willReturn(1);
 
         var result = orderService.complete(ORDER_ID, new OrderCompleteDTO());
@@ -176,13 +215,13 @@ class OrderCompleteCheckinTest {
     @DisplayName("开关关闭时无打卡也能完成（历史数据回填与应急降级）")
     void completeShouldPassWhenCheckinCheckDisabled() {
         ReflectionTestUtils.setField(orderService, "requireCheckinOnComplete", Boolean.FALSE);
-        givenCompanionAndOrder();
+        givenCompanionAndOrder(ESCORT_REQUIRED);
         given(orderMapper.updateById(any(CompanionOrder.class))).willReturn(1);
 
         var result = orderService.complete(ORDER_ID, new OrderCompleteDTO());
 
         assertEquals(OrderStatus.COMPLETED.name(), result.getStatus());
-        verify(orderCheckinMapper, never()).selectCount(any());
+        verify(orderCheckinMapper, never()).selectList(any());
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -190,10 +229,27 @@ class OrderCompleteCheckinTest {
         return (ArgumentCaptor) ArgumentCaptor.forClass(Wrapper.class);
     }
 
-    private void givenCompanionAndOrder() {
+    private void givenCompanionAndOrder(String requiredNodes) {
         given(companionProfileMapper.selectList(any()))
                 .willReturn(List.of(companionProfile()));
         given(orderMapper.selectById(ORDER_ID)).willReturn(inServiceOrder());
+        boolean escort = ESCORT_REQUIRED.equals(requiredNodes);
+        ServiceSku sku = new ServiceSku();
+        sku.setId(SKU_ID);
+        sku.setSkuCode(escort ? "ESCORT" : "PICKUP_REPORT");
+        sku.setName(escort ? "全程陪诊" : "代取报告");
+        sku.setRequiredNodes(requiredNodes);
+        sku.setStatus(1);
+        // lenient：开关关闭的那条用例根本不会走到 SKU 查询
+        lenient().when(serviceSkuMapper.selectById(SKU_ID)).thenReturn(sku);
+    }
+
+    private static OrderCheckin checkin(CheckinNode node) {
+        OrderCheckin row = new OrderCheckin();
+        row.setOrderId(ORDER_ID);
+        row.setNode(node.name());
+        row.setNodeSort(node.getSort());
+        return row;
     }
 
     private CompanionOrder inServiceOrder() {
@@ -203,6 +259,8 @@ class OrderCompleteCheckinTest {
         order.setFamilyId(FAMILY_ID);
         order.setCompanionId(COMPANION_ID);
         order.setStatus(OrderStatus.IN_SERVICE.name());
+        order.setServiceSkuId(SKU_ID);
+        order.setServiceType("ESCORT");
         order.setFee(new BigDecimal("128.00"));
         order.setPaymentStatus(PaymentStatus.UNPAID.name());
         order.setVersion(0);

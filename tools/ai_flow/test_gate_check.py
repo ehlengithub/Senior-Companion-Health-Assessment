@@ -334,5 +334,71 @@ class CheckStateColorsTest(unittest.TestCase):
         self.assertFalse(ok)
 
 
+class PriceParityTest(unittest.TestCase):
+    """check_price_parity：文档里的「带单位金额」必须落在 SKU 价格集合内（ADR-0025）。"""
+
+    def test_normalize_money_strips_trailing_zeros(self):
+        self.assertEqual("128", gc.normalize_money("128.00"))
+        self.assertEqual("128", gc.normalize_money("128"))
+        self.assertEqual("58.5", gc.normalize_money("58.50"))
+
+    def test_sku_prices_are_parsed_from_v19(self):
+        """真源解析：V19 种子必须解析出 6 个 SKU 的价格，否则门禁会静默放过一切。"""
+        prices, err = gc.sku_prices()
+        self.assertEqual("", err)
+        self.assertIsNotNone(prices)
+        # 6 个 base_price + 3 个非零 off_hours_extra（代办类是 0.00，归一后是 "0"）
+        for expected in ("128", "98", "78", "68", "88", "58", "30"):
+            self.assertIn(expected, prices, "V19 里应能解析到 %s" % expected)
+
+    def test_current_repo_passes(self):
+        ok, detail, _ = gc.check_price_parity()
+        self.assertTrue(ok, detail)
+
+    def test_unknown_amount_fails(self):
+        """故意塞一个 999 元 → 必须 FAIL（并指出文件名），不能静默放过。"""
+        # 探测文件是新建的 untracked 文件，把 git 过滤关掉才能扫到它
+        original_globs, original_files = gc.PRICE_SCAN_GLOBS, gc.price_scan_files
+        tmp = REPO_ROOT / "docs" / "api" / "_price_parity_probe.md"
+        tmp.write_text("示例：这笔单 999 元。" + chr(10), encoding="utf-8")
+        gc.PRICE_SCAN_GLOBS = ("docs/api/_price_parity_probe.md",)
+        gc.price_scan_files = lambda: None
+        try:
+            ok, detail, diffs = gc.check_price_parity()
+        finally:
+            gc.PRICE_SCAN_GLOBS = original_globs
+            gc.price_scan_files = original_files
+            tmp.unlink(missing_ok=True)
+        self.assertFalse(ok)
+        self.assertTrue(diffs)
+        self.assertIn("999", detail)
+
+    def test_bare_numbers_without_unit_are_ignored(self):
+        """不带单位的数字（距离 128 米 / 订单号片段）不能当成价格 —— 那会遍地误报。"""
+        original_globs, original_files = gc.PRICE_SCAN_GLOBS, gc.price_scan_files
+        tmp = REPO_ROOT / "docs" / "api" / "_price_parity_probe2.md"
+        tmp.write_text("距陪诊地点约 128 米，超出 2000 米范围。" + chr(10), encoding="utf-8")
+        gc.PRICE_SCAN_GLOBS = ("docs/api/_price_parity_probe2.md",)
+        gc.price_scan_files = lambda: None
+        try:
+            ok, _detail, diffs = gc.check_price_parity()
+        finally:
+            gc.PRICE_SCAN_GLOBS = original_globs
+            gc.price_scan_files = original_files
+            tmp.unlink(missing_ok=True)
+        self.assertTrue(ok)
+        self.assertEqual([], diffs)
+
+    def test_missing_source_fails_instead_of_passing(self):
+        """读不到 V19 时必须 FAIL —— 不能把「查不了」当成「没问题」。"""
+        original = gc.V19_SKY_SQL
+        gc.V19_SKY_SQL = "backend/sql/_not_exists.sql"
+        try:
+            ok, _detail, _diffs = gc.check_price_parity()
+        finally:
+            gc.V19_SKY_SQL = original
+        self.assertFalse(ok)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -387,7 +387,7 @@ class AdminAccessMatrixTest {
         mockMvc.perform(get(API_OPERATION_PARAM).header(AUTH_HEADER, admin()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data").isArray())
-                .andExpect(jsonPath("$.data.length()").value(4))
+                .andExpect(jsonPath("$.data.length()").value(5))
                 .andExpect(jsonPath("$.data[0].code").value("medication.missed-threshold-minutes"))
                 // status=1 且不是回落默认值，说明 V10 种子确实落库
                 .andExpect(jsonPath("$.data[0].status").value(1))

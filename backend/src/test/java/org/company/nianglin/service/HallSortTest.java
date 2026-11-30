@@ -160,7 +160,9 @@ class HallSortTest {
                 elderProfileMapper, companionProfileMapper, sysUserMapper, orderReadMapper,
                 elderService, messageService, redisTemplate, new ObjectMapper(),
                 null, orderFeeItemService, fulfillmentService, fulfillmentProperties,
-                matchingService, matchingProperties, null);
+                matchingService, matchingProperties, null,
+                // ADR-0025 服务 SKU：本类只测大厅排序，用不到
+                null, null);
 
         loginAsCompanion();
     }

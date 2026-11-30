@@ -163,7 +163,7 @@
   "question": "下周三去省人民医院心内科，帮我看看有没有合适的陪诊员",
   "history": [
     { "role": "user", "content": "陪诊费多少钱" },
-    { "role": "assistant", "content": "工作日白天 128.00 元，夜间或周末 158.00 元。" }
+    { "role": "assistant", "content": "服务费按服务类型基础价加时段加价算，下单页会实时报价。" }
   ],
   "orderId": 1001,
   "elderId": 401

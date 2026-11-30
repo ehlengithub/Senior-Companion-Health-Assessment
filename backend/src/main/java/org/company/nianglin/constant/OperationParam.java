@@ -11,6 +11,10 @@ import lombok.Getter;
  * 连接串、密钥、JWT、调度开关、权重配比等属于部署 / 结构配置，
  * 一旦进字典就会出现「谁能改、改错怎么办」两类无法审计的风险，因此不收。</p>
  *
+ * <p>服务 SKU 的价格与必填节点<b>也不收</b>（ADR-0025）：它们是商品定义而不是运行期阈值，
+ * 已经落在 {@code service_sku} 表里、由迁移维护；把它再镜像一份进字典就等于造两套真源。
+ * 大厅「高额」阈值属于纯粹的展示筛选口径，故收在此处。</p>
+ *
  * <p>每个参数的默认值不写在这里：默认值仍来自 {@code application.yml}，
  * 由 {@code OperationParamServiceImpl} 注入后作为回落值，
  * 避免同一口径在 YAML 与 Java 里各存一份。</p>
@@ -36,6 +40,20 @@ public enum OperationParam {
     SMS_MISSED_DOSE_DAILY_CAP(
             "sms.frequency.missed-dose-daily-cap", "漏服短信单用户日上限", "条", 1, 100,
             "同一用户单日可收到的漏服短信上限，站内信不受此限"),
+
+    /**
+     * 大厅「高额」筛选阈值（ADR-0025）。
+     *
+     * <p>原本写死在前端 {@code views/companion/hall.vue} 的 {@code HIGH_FEE = 150}。
+     * 上了服务 SKU 之后「高额」在不同 SKU 下含义完全不同（全程陪诊的高额与代取药的高额没有可比性），
+     * 阈值会随定价策略漂移，再放在前端常量里必然变成一句谎话。</p>
+     *
+     * <p><b>只换阈值来源，不动分页语义</b>：「高额」仍然只过滤<b>当前页</b>，
+     * 这一点在 {@code hall.vue} 的页脚文案里已显式说明。</p>
+     */
+    HALL_HIGH_FEE_THRESHOLD(
+            "hall.high-fee-threshold", "大厅高额筛选阈值", "元", 1, 100000,
+            "陪诊员大厅「高额」筛选的金额下限（元）"),
     ;
 
     /** 字典键（{@code sys_dict.dict_code}） */

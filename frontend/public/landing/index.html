@@ -12,7 +12,8 @@
      effect: painterly-landscape（hero 亮框，画一次即收）；卡片组静默地面 gradient-mesh（mesh 家族，
      各 panel 独立 seed，sky 亮盘）。
      数字出处：6 节点打卡 / 3 秒推送 / 偏离 2 公里无效 / 7:00 生成任务 / 30 分钟扫漏服 /
-     工作日 128 元 · 夜间周末 158 元 / 正文 18px · 按钮 56px —— 全部来自产品实现（plan.md / PRD / 代码）。
+     正文 18px · 按钮 56px —— 全部来自产品实现（plan.md / PRD / 代码）。
+     价格口径改为「按服务类型 + 时段实时报价」（ADR-0025），本页不复述具体金额。
      ============================================================= -->
 <html lang="zh-CN" data-type="software" data-radius="soft" data-ground="sky" data-buttons="pill" data-motion>
 <head>
@@ -383,7 +384,7 @@
                   <div class="ui-msg ui-msg--bot" data-chat-a>
                     <span class="ui-agent ui-msg__av" aria-hidden="true"></span>
                     <span class="ui-msg__col">
-                      <span class="ui-chat__answer">夜间或周末 <b>158 元</b>，工作日 128 元；费用线上记账，线下结算。</span>
+                      <span class="ui-chat__answer">费用按<b>服务类型 + 预约时段</b>在下单页实时报价（夜间或周末有加价）；线上记账，线下结算。</span>
                       <span class="ui-chat__srcs">
                         <span class="ui-chat__src"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>费用说明</span>
                         <span class="ui-chat__src"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>服务协议</span>
@@ -453,8 +454,8 @@
       </div>
       <div class="grid rows-grid" style="margin-top: var(--s-6);">
         <ul class="rows span-6">
-          <li><span class="rows__name">工作日陪诊</span><p>08:00 至 18:00 的订单</p><span class="rows__value">128 元</span></li>
-          <li><span class="rows__name">夜间或周末</span><p>18:00 之后与周末全天</p><span class="rows__value">158 元</span></li>
+          <li><span class="rows__name">服务类型</span><p>全程 / 半程 / 短时陪诊，代取报告 / 代取药 / 代送资料</p><span class="rows__value">6 类</span></li>
+          <li><span class="rows__name">费用报价</span><p>基础价 + 夜间或周末加价，下单页实时给出</p><span class="rows__value">以下单为准</span></li>
           <li><span class="rows__name">结算方式</span><p>线上记账，线下结算</p><span class="rows__value">不做在线支付</span></li>
         </ul>
         <ul class="rows span-6">

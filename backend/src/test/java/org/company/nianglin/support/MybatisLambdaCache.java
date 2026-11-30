@@ -26,6 +26,7 @@ import org.company.nianglin.entity.OrderRejectLog;
 import org.company.nianglin.entity.OrderReview;
 import org.company.nianglin.entity.OrderStatusLog;
 import org.company.nianglin.entity.ProductFeedback;
+import org.company.nianglin.entity.ServiceSku;
 import org.company.nianglin.entity.SmsSendLog;
 import org.company.nianglin.entity.SysDict;
 import org.company.nianglin.entity.SysFile;
@@ -99,6 +100,9 @@ public final class MybatisLambdaCache {
             ChatMessage.class, ChatReadCursor.class,
             CompanionAvailableSlot.class,
             OrderFeeItem.class, OrderFulfillmentEvent.class,
+            // ADR-0025 服务 SKU：本表不继承 BaseEntity（无 deleted），
+            // 但仍需在此登记 —— warmer 走的是 TableInfoHelper，与 BaseEntity 无关
+            ServiceSku.class,
     };
 
     /** 进程级只做一次，TableInfoHelper 本身就是全局缓存 */

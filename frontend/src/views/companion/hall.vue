@@ -27,7 +27,7 @@ import {
   NlUserMenu
 } from '@/components'
 import { useDevice } from '@/composables/useDevice'
-import { listOrderHall, acceptOrder, rejectOrder } from '@/api/order'
+import { listOrderHall, acceptOrder, rejectOrder, getHallConfig } from '@/api/order'
 import { getMyCompanionApplication, getCompanionProfile, updateCompanionWorkStatus } from '@/api/user'
 import { useUserStore } from '@/store/modules/user'
 import { formatVisitTime, formatMoney } from '@/utils/format'
@@ -53,10 +53,39 @@ const hallError = ref(false)
 const filter = ref('all') // all / high
 
 /**
- * 「高额」阈值（¥150）。
- * 筛选按钮上的「高额（≥150）」与这里的过滤条件同源，避免两处各写一个数字。
+ * 「高额」阈值 —— **由后端给**（ADR-0025 · D8）。
+ *
+ * 旧实现把它写死成常量 150。上了服务 SKU 之后，同一个金额在不同服务类型下
+ * 含义完全不同（全程陪诊的高额与代取药的高额没有可比性），阈值会随定价策略漂移 ——
+ * 放在前端常量里必然变成一句谎话。
+ *
+ * 取值来自 `GET /api/order/hall/config`（背后是运营参数 hall.high-fee-threshold，
+ * 管理端可在线调整、热生效）。拉不到时**不猜**，只把「高额」入口藏起来。
  */
-const HIGH_FEE = 150
+const HIGH_FEE = ref(null)
+
+/** 高额阈值是否可用（拉到了才显示「高额」筛选） */
+const hasHighFee = computed(() => Number(HIGH_FEE.value) > 0)
+
+/**
+ * 筛选按钮组：阈值没拉到时**不显示「高额」**，而不是显示一个 `≥null` 的按钮。
+ * 两处模板（移动 / 桌面）共用这一份，避免两份各写一套文案后再次漂移。
+ */
+const mobileFilters = computed(() => [
+  { key: 'all', label: '全部' },
+  ...(hasHighFee.value ? [{ key: 'high', label: `高额（≥${HIGH_FEE.value}）` }] : [])
+])
+const desktopFilters = mobileFilters
+
+async function loadHallConfig() {
+  try {
+    const cfg = await getHallConfig()
+    HIGH_FEE.value = Number(cfg?.highFeeThreshold) || null
+  } catch {
+    // 阈值拿不到不该让整个大厅不可用：退回「全部」，只是少了这一个筛选项
+    HIGH_FEE.value = null
+  }
+}
 
 /**
  * 抢单 in-flight 锁（P1-5）。
@@ -148,7 +177,9 @@ const certText = computed(() => {
 })
 
 const filtered = computed(() => {
-  if (filter.value === 'high') return orders.value.filter((o) => Number(o.fee) >= HIGH_FEE)
+  if (filter.value === 'high' && hasHighFee.value) {
+    return orders.value.filter((o) => Number(o.fee) >= HIGH_FEE.value)
+  }
   return orders.value
 })
 
@@ -157,7 +188,9 @@ const filtered = computed(() => {
  * 用于页脚把「本页显示了几条 / 其中高额几条」说清楚 ——
  * 「高额」只作用于当前页，页脚不给这个数，用户会以为全量只有这么多。
  */
-const highCount = computed(() => orders.value.filter((o) => Number(o.fee) >= HIGH_FEE).length)
+const highCount = computed(() =>
+  hasHighFee.value ? orders.value.filter((o) => Number(o.fee) >= HIGH_FEE.value).length : 0
+)
 
 /**
  * 空态文案（P1-10）。
@@ -316,6 +349,8 @@ function goEntry() {
 }
 
 onMounted(async () => {
+  // 阈值与大厅数据并行：它只影响「高额」这一个筛选项，不该拖慢首屏
+  loadHallConfig()
   try {
     await loadCert()
     await loadWorkStatus()
@@ -395,10 +430,7 @@ onMounted(async () => {
 
       <div class="filters">
         <button
-          v-for="f in [
-            { key: 'all', label: '全部' },
-            { key: 'high', label: '高额' }
-          ]"
+          v-for="f in mobileFilters"
           :key="f.key"
           :class="['filters__btn', { 'is-active': filter === f.key }]"
           @click="filter = f.key"
@@ -575,10 +607,7 @@ onMounted(async () => {
 
         <div class="filters filters--desktop">
           <button
-            v-for="f in [
-              { key: 'all', label: '全部' },
-              { key: 'high', label: `高额（≥${HIGH_FEE}）` }
-            ]"
+            v-for="f in desktopFilters"
             :key="f.key"
             :class="['filters__btn', { 'is-active': filter === f.key }]"
             @click="filter = f.key"

@@ -107,7 +107,14 @@ class OrderIdempotencyTest {
     @Mock
     private OrderCheckinMapper orderCheckinMapper;
 
+    /** ADR-0025 服务 SKU：下单要先取 SKU（价格与必填项来源） */
+    @Mock
+    private org.company.nianglin.mapper.ServiceSkuMapper serviceSkuMapper;
+
     private OrderServiceImpl orderService;
+
+    /** ADR-0025：全程陪诊 SKU（ESCORT） */
+    private static final Long SKU_ID = 1L;
 
     @BeforeEach
     void setUp() {
@@ -118,11 +125,25 @@ class OrderIdempotencyTest {
                 elderProfileMapper, companionProfileMapper, sysUserMapper, orderReadMapper,
                 elderService, messageService, redisTemplate, new ObjectMapper(),
                 transitionService, orderFeeItemService, fulfillmentService, new FulfillmentProperties(),
-                matchingService, new MatchingProperties(), orderCheckinMapper);
+                matchingService, new MatchingProperties(), orderCheckinMapper,
+                // ADR-0025 服务 SKU：真实实现 + mock 的 Mapper
+                new org.company.nianglin.service.impl.ServiceSkuServiceImpl(serviceSkuMapper),
+                serviceSkuMapper);
 
         given(redisTemplate.opsForValue()).willReturn(valueOps);
         // 订单号序列（发号走 Redis INCR）；lenient：409 那条用例根本不会发号
         lenient().when(valueOps.increment(anyString())).thenReturn(1L);
+        // ADR-0025：下单先取 SKU。lenient 是因为「Redis 不可用」那条用例在取 SKU 之前就失败了
+        org.company.nianglin.entity.ServiceSku sku = new org.company.nianglin.entity.ServiceSku();
+        sku.setId(SKU_ID);
+        sku.setSkuCode("ESCORT");
+        sku.setName("全程陪诊");
+        sku.setBasePrice(new java.math.BigDecimal("128.00"));
+        sku.setOffHoursExtra(new java.math.BigDecimal("30.00"));
+        sku.setRequiresDepartment(1);
+        sku.setRequiresHospital(1);
+        sku.setStatus(1);
+        lenient().when(serviceSkuMapper.selectById(SKU_ID)).thenReturn(sku);
         loginAs(RoleConstants.FAMILY, FAMILY_ID);
     }
 
@@ -247,6 +268,7 @@ class OrderIdempotencyTest {
 
     private OrderCreateDTO createDto() {
         OrderCreateDTO dto = new OrderCreateDTO();
+        dto.setServiceSkuId(SKU_ID);
         dto.setElderId(ELDER_ID);
         dto.setHospital("海口市人民医院");
         dto.setDepartment("心内科");

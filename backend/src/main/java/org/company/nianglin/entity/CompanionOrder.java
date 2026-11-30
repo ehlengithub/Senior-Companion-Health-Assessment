@@ -45,21 +45,40 @@ public class CompanionOrder extends BaseEntity {
     private Long elderId;
 
     /**
+     * 下单时的服务商品 SKU ID（ADR-0025）。
+     *
+     * <p>关联 {@code service_sku.id}，但<b>不是</b>价格真源 —— 价格已快照进 {@link #fee}。
+     * 管理员日后改 SKU 价格不影响本单金额。历史订单（V19 之前）由迁移回填为 1（ESCORT）。</p>
+     */
+    @Schema(description = "下单时的服务商品 SKU ID（ADR-0025）")
+    private Long serviceSkuId;
+
+    /**
+     * 服务类型快照（SKU 编码），如 ESCORT / PICKUP_MEDICINE。
+     *
+     * <p>冗余存 code 而不是只靠 {@link #serviceSkuId} 反查：SKU 行可能被停用或改码，
+     * 而「这一单当时是什么服务」必须永远答得出来。改写时必须同时改
+     * {@code docs/api/03-order.md} §二·补二 的 SKU 表。</p>
+     */
+    @Schema(description = "服务类型快照（SKU 编码），如 ESCORT / PICKUP_MEDICINE")
+    private String serviceType;
+
+    /**
      * 接单陪诊员用户 ID，未接单为 NULL
      */
     @Schema(description = "接单陪诊员用户 ID，未接单为 NULL")
     private Long companionId;
 
     /**
-     * 医院名称
+     * 医院名称（ADR-0025 起可空：代办类中的「代送资料」没有医院）
      */
-    @Schema(description = "医院名称")
+    @Schema(description = "医院名称；代送资料类订单可为 NULL")
     private String hospital;
 
     /**
-     * 就诊科室
+     * 就诊科室（ADR-0025 起可空：代办类没有「就诊科室」这一说）
      */
-    @Schema(description = "就诊科室")
+    @Schema(description = "就诊科室；代办类为 NULL")
     private String department;
 
     /**

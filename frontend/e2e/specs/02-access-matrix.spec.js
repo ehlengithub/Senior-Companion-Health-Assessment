@@ -49,7 +49,9 @@ test.describe('老人账号写操作 100% 服务端 403（PRD §2.3 硬约束）
     const { ctx, dispose } = await apiAsAccount('elder001')
     try {
       const writes = [
-        ['post', `${API}/order`, { elderId: SEED.elderProfileBound, hospital: 'x', department: 'y', visitTime: '2026-09-20 09:00:00' }],
+        // ADR-0025：serviceSkuId 是 @NotNull；ELDER 的写操作由只读拦截器拦，
+        // 但 body 仍然要能过参数校验，否则结论会变成 400 而不是 403
+        ['post', `${API}/order`, { serviceSkuId: 1, elderId: SEED.elderProfileBound, hospital: 'x', department: 'y', visitTime: '2026-09-20 09:00:00' }],
         ['post', `${API}/review`, { orderId: SEED.orderReviewed, score: 5, content: 'x' }],
         ['post', `${API}/complaint`, { orderId: SEED.orderPending, type: 'OTHER', content: 'x' }],
         ['post', `${API}/medication/plan`, { elderId: SEED.elderProfileBound, medicineId: 1, dosage: '1片' }],
@@ -79,6 +81,8 @@ test.describe('角色与资源归属越权', () => {
   // 合法的下单请求体（角色校验在**参数校验之后**，body 非法会先撞校验，
   // 拿不到 403 —— 见下面「参数校验先于角色校验」那条观察用例）
   const VALID_ORDER = {
+    // ADR-0025：serviceSkuId 必填（1 = 全程陪诊）
+    serviceSkuId: 1,
     elderId: SEED.elderProfileBound,
     hospital: '海南省人民医院',
     department: '心血管内科',

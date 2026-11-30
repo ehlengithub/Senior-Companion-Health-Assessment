@@ -18,6 +18,13 @@ export const useOrderDraftStore = defineStore('orderDraft', {
   state: () => ({
     /** 就诊老人档案 ID */
     elderId: null,
+    /**
+     * 服务商品（ADR-0025）：`{ id, skuCode, name, durationMinutes, requiresDepartment, requiresHospital }`。
+     *
+     * 存整条快照而不只是 id：step2 要据 `requiresDepartment` 决定是否渲染科室选择器，
+     * 再回头查一次接口会让「进 step2 时闪一下科室选择器再消失」。
+     */
+    serviceSku: null,
     /** 就诊老人姓名（仅用于确认页展示，来自列表的脱敏值） */
     elderName: '',
     /** 医院：{ name, address, longitude, latitude } */
@@ -27,18 +34,48 @@ export const useOrderDraftStore = defineStore('orderDraft', {
     /** 就诊时间，格式 yyyy-MM-dd HH:mm:ss（后端 OrderCreateDTO.visitTime 的口径） */
     visitTime: '',
     /** 家属备注 */
-    remark: ''
+    remark: '',
+    /**
+     * 没有医院时的服务地址（ADR-0025：只有「代送资料」会走到这里）。
+     *
+     * step2 在 `requiresHospital=false` 时用它，而不是让 `hospital.address` 变成空 ——
+     * `address` 是后端必填，且它还承载打卡距离校验的语义。
+     */
+    addressFallback: ''
   }),
 
   getters: {
-    /** 三步是否都填完了 —— 提交前的最后一道前端闸门 */
-    isComplete: (s) => !!(s.elderId && s.hospital?.name && s.department && s.visitTime)
+    /**
+     * 三步是否都填完了 —— 提交前的最后一道前端闸门。
+     *
+     * ADR-0025：`department` 只在 SKU 要求时才必填，否则代办单永远填不完整。
+     */
+    isComplete: (s) => {
+      if (!s.elderId || !s.serviceSku?.id || !s.visitTime) return false
+      // 需要医院的 SKU 必须有医院；不需要的（代送资料）用服务地址顶替
+      const hasPlace = s.serviceSku.requiresHospital
+        ? !!s.hospital?.name
+        : !!(s.hospital?.address || s.addressFallback)
+      if (!hasPlace) return false
+      if (s.serviceSku.requiresDepartment && !s.department) return false
+      return true
+    }
   },
 
   actions: {
     setElder(elderId, elderName = '') {
       this.elderId = elderId
       this.elderName = elderName
+    },
+
+    /**
+     * 设置服务类型。切到不同的 SKU 时清掉科室 —— 代办类没有科室，
+     * 留着上一个 SKU 选的值会把它当成「用户填过」提交上去。
+     */
+    setServiceSku(sku) {
+      const changed = (this.serviceSku?.id || null) !== (sku?.id || null)
+      this.serviceSku = sku || null
+      if (changed) this.department = ''
     },
 
     /**
@@ -53,6 +90,11 @@ export const useOrderDraftStore = defineStore('orderDraft', {
       this.visitTime = visitTime
     },
 
+    /** 服务地址（无医院时使用）；传空即清空 */
+    setAddressFallback(address) {
+      this.addressFallback = address || ''
+    },
+
     setRemark(remark) {
       this.remark = remark
     },
@@ -61,10 +103,12 @@ export const useOrderDraftStore = defineStore('orderDraft', {
     reset() {
       this.elderId = null
       this.elderName = ''
+      this.serviceSku = null
       this.hospital = null
       this.department = ''
       this.visitTime = ''
       this.remark = ''
+      this.addressFallback = ''
     }
   }
 })

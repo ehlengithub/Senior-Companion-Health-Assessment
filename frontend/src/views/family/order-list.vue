@@ -149,9 +149,12 @@ onMounted(loadOrders)
           </div>
           <span class="order__fee is-num">{{ formatMoney(o.fee) }}</span>
         </div>
-        <div class="order__hospital">{{ o.hospital }}</div>
+        <!-- ADR-0025：代办类订单没有医院 / 科室，卡片头一行退化为服务类型，不渲染 "null" -->
+        <div class="order__hospital">{{ o.hospital || o.serviceTypeLabel }}</div>
         <div class="nl-caption nl-text-muted order__meta">
-          {{ o.department }} · {{ o.elderName }}<template v-if="o.elderAge != null"> {{ o.elderAge }}岁</template>
+          <template v-if="o.hospital">{{ o.serviceTypeLabel }} · </template>
+          <template v-if="o.department">{{ o.department }} · </template>
+          {{ o.elderName }}<template v-if="o.elderAge != null"> {{ o.elderAge }}岁</template>
           · {{ formatVisitTime(o.visitTime) }}
         </div>
         <div class="order__foot">

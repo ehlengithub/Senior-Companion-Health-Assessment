@@ -2,6 +2,9 @@
 /**
  * NlStepHeader · 三步步骤条（docs/design/design.md §4 · 下单三步）
  *
+ * ⚠️ 文案是「选择就诊人与服务类型」而不是「选择就诊人」（ADR-0025）：
+ * 服务 SKU 在 step1 就选定了，它决定价格与后续哪些字段必填。
+ *
  * 圆形序号 + 连线：已完成实心主色 / 当前描边主色 / 未开始灰
  * 当前 step 通过 modelValue 传入（从 1 开始）
  */
@@ -9,7 +12,7 @@ defineProps({
   modelValue: { type: Number, required: true },
   steps: {
     type: Array,
-    default: () => ['选择就诊人', '选择医院 / 时间', '确认订单']
+    default: () => ['选择就诊人与服务类型', '选择医院 / 时间', '确认订单']
   }
 })
 </script>

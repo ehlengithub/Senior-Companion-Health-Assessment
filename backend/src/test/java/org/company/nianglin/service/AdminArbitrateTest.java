@@ -128,7 +128,9 @@ class AdminArbitrateTest {
                 null, messageService, null, new ObjectMapper(),
                 transitionService, orderFeeItemService, null, null,
                 // V3.4 智能调度：本类不碰大厅与候选推荐，两个入参用不到
-                null, new MatchingProperties(), null);
+                null, new MatchingProperties(), null,
+                // ADR-0025 服务 SKU：本类不碰下单与完结校验，两个入参用不到
+                null, null);
 
         adminService = new AdminServiceImpl(null, companionProfileMapper, sysUserMapper,
                 null, orderMapper, operLogMapper,

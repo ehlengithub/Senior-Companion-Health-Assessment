@@ -10,7 +10,10 @@
  * 回答由大模型生成，逐字断言等于把用例绑死在某次采样上 ——
  * 那样的用例只会在模型换版本时红，与缺陷无关。
  * 所以这里只锁**必须成立的不变量**：
- *   · 数字口径（费用 128 / 158）不许跑偏；
+ *   · 费用口径（ADR-0025 起**不再复述具体金额**，改为「按服务类型 + 时段，下单页实时报价」）
+ *     不许跑偏 —— 断言的是「六类服务 + 时段加价 + 以报价为准」这三件事，
+ *     而不是某两个数字。价格真源是 `service_sku` 表 + `GET /api/order/quote`，
+ *     让 FAQ 里再抄一份数字正是 ADR-0025 要消除的那类漂移；
  *   · 固定文案（拒答模板、免责声明）逐字断言 —— 它们不经模型，本就该锁死；
  *   · 结构（三段式、依据引用、草稿字段）断言存在性，不断言措辞；
  *   · 红线（禁用词 / 派单措辞）一律不许出现。
@@ -54,12 +57,17 @@ test.describe('家属智能助手 · 桌面形态', () => {
     await expect(page.locator('.nl-desktop-shell'), '应走桌面壳').toBeVisible()
   })
 
-  test('平台规则问答：费用口径数字不许跑偏，且给出依据引用', async ({ page }) => {
+  test('平台规则问答：费用口径不许跑偏，且给出依据引用', async ({ page }) => {
     await page.goto(ROUTES.assistant)
     const answer = await ask(page, '陪诊费怎么算？')
 
-    expect(answer, '费用口径数字应保留').toMatch(/128(\.00)?/)
-    expect(answer, '加价时段价格应保留').toMatch(/158(\.00)?/)
+    // ADR-0025：答案里**不该再出现具体金额**（价格真源已收口到 service_sku + 报价接口），
+    // 但三件事实必须说到：按服务类型定价、时段加价、以下单页报价为准。
+    expect(answer, '应说明按服务类型定价').toMatch(/服务类型/)
+    expect(answer, '应说明时段加价').toMatch(/加价/)
+    expect(answer, '应指向下单页报价').toMatch(/报价|下单页/)
+    // 反向断言：答案里不该出现写死的金额（出现即说明有人在 FAQ 里又抄了一份报价）
+    expect(answer, '不应复述写死的金额').not.toMatch(/128|158/)
 
     const sources = page.locator('.asst__sources')
     await expect(sources.first(), '有依据的回答应能展开「依据」').toBeVisible()

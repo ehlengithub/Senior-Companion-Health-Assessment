@@ -109,7 +109,9 @@ class OrderAcceptRejectTest {
                 null, companionProfileMapper, sysUserMapper, null,
                 null, messageService, null, new ObjectMapper(),
                 transitionService, orderFeeItemService, null, new FulfillmentProperties(),
-                null, new MatchingProperties(), orderCheckinMapper);
+                null, new MatchingProperties(), orderCheckinMapper,
+                // ADR-0025 服务 SKU
+                null, null);
     }
 
     @AfterEach

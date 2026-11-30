@@ -63,12 +63,19 @@ V3.6 退化为校验与补全（roadmap §7.1-3）。
 
 | 指标 key | 名称 | 统计范围 | 统计时间 | 数据来源 | 计算公式 | 口径版本 |
 |---|---|---|---|---|---|---|
-| `elder.visit.order_count` | 就医次数 | 单个老人档案在统计区间内「已完成」的陪诊订单数 | 统计区间（默认 30 天、最多 366 天、闭区间） | `companion_order(elder_id, status, visit_time)` | `COUNT(status IN ('COMPLETED','REVIEWED'))` | 1 |
+| `elder.visit.order_count` | 服务次数 | 单个老人档案在统计区间内「已完成」的服务订单数（**全部 SKU 都算一次**，代办类也计入；ADR-0025） | 统计区间（默认 30 天、最多 366 天、闭区间） | `companion_order(elder_id, status, visit_time)` | `COUNT(status IN ('COMPLETED','REVIEWED'))` | 1 |
 | `elder.visit.companion_count` | 陪诊人数 | 统计区间内服务过这位老人的陪诊员人数（去重） | 同上 | `companion_order(elder_id, status, companion_id)` | `COUNT(DISTINCT companion_id WHERE status IN ('COMPLETED','REVIEWED'))` | 1 |
-| `elder.summary.recent_visit_count` | 近期就医次数 | 家庭健康协同首页里，该老人在统计区间内已完成的陪诊订单数 | 同上 | `companion_order(elder_id, status, visit_time)` | 同 `elder.visit.order_count` | 1 |
+| `elder.summary.recent_visit_count` | 近期服务次数 | 家庭健康协同首页里，该老人在统计区间内已完成的服务订单数（**全部 SKU 都算一次**；ADR-0025） | 同上 | `companion_order(elder_id, status, visit_time)` | 同 `elder.visit.order_count` | 1 |
 
 > `elder.visit.order_count` 与 `elder.summary.recent_visit_count` 是**同一个指标的两个出口**，
-> 公式必须完全一致 —— 家属在首页看到的「近期就医 2 次」与点进详情看到的「就医次数 2」必须是同一个数。
+> 公式必须完全一致 —— 家属在首页看到的「近期服务 2 次」与点进详情看到的「服务次数 2」必须是同一个数。
+>
+> **为什么中文名从「就医次数」改成「服务次数」（ADR-0025）**：上了服务 SKU 之后，
+> 一笔「代取药」订单并不构成一次「就医」，但它确实是家属找平台办成的一件事。
+> 口径不变（`COUNT(status IN ('COMPLETED','REVIEWED'))`，全部 SKU 都算），
+> 改的只是把口径抄错的那一栏名 —— 与 v1.5 同类，**不升 `caliberVersion`**。
+> 若将来真要区分「就医」与「代办」，应当**新增**按 SKU 分组的 key，
+> 而不是把旧 key 的语义偷偷改窄。
 
 ### 2.2 用药
 

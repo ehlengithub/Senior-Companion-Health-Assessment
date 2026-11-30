@@ -16,6 +16,7 @@ import org.company.nianglin.mapper.CompanionOrderMapper;
 import org.company.nianglin.mapper.CompanionProfileMapper;
 import org.company.nianglin.mapper.CompanionTrackMapper;
 import org.company.nianglin.mapper.OrderCheckinMapper;
+import org.company.nianglin.mapper.ServiceSkuMapper;
 import org.company.nianglin.mapper.SysUserMapper;
 import org.company.nianglin.security.LoginUser;
 import org.company.nianglin.service.MessageService;
@@ -113,6 +114,10 @@ class ExecutionServiceTest {
     @Mock
     private OrderProgressHub progressHub;
 
+    /** ADR-0025：打卡阈值按订单所属 SKU 取；本类各用例让它在缺省时回落到全局 2000 */
+    @Mock
+    private ServiceSkuMapper serviceSkuMapper;
+
     @Mock
     private org.springframework.data.redis.core.StringRedisTemplate redisTemplate;
 
@@ -123,7 +128,7 @@ class ExecutionServiceTest {
         MybatisLambdaCache.warmUp();
         service = new ExecutionServiceImpl(orderMapper, checkinMapper, trackMapper, sysUserMapper,
                 companionProfileMapper, orderService, fileStorageService, messageService, progressHub,
-                new ObjectMapper(), redisTemplate, new TrackingProperties());
+                new ObjectMapper(), redisTemplate, new TrackingProperties(), serviceSkuMapper);
         // @Value 字段在纯单测里不会被注入，不手动设就是 0 ——
         // 那会让「任何非零距离都超限」，把距离相关的用例全部变成假红
         ReflectionTestUtils.setField(service, "maxDistanceMeters", 2000);

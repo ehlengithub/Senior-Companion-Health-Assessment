@@ -60,6 +60,8 @@ BT = chr(96)
 FENCE = BT * 3
 
 RESULT_CODE_JAVA = "backend/src/main/java/org/company/nianglin/common/ResultCode.java"
+# ADR-0025：价格真源是 V19 的 service_sku 种子行；文档 / @Schema 示例里出现的金额必须落在这一集合里
+V19_SKY_SQL = "backend/sql/V19__service_sku.sql"
 API_README = "docs/api/README.md"
 ROUTES_JS = "frontend/src/router/routes.js"
 DESIGN_MD = "docs/design/design.md"
@@ -722,9 +724,105 @@ def check_state_colors():
 
 
 # --------------------------------------------------------------------------
+# 价格口径一致性（ADR-0025 · D15）
+# --------------------------------------------------------------------------
+
+# 价格真源：V19 里 service_sku 的 base_price / off_hours_extra 两列
+SKU_PRICE_ROW = re.compile(
+    r"\(\s*\d+,\s*'[A-Z_]+',\s*'[^']*',\s*(\d+(?:\.\d{1,2})?),\s*(\d+(?:\.\d{1,2})?)")
+# 形如「128 元」「158.00 元」「¥128」的金额；只认**带单位**的，避免把订单号 / 距离 / 章节号当成价格
+MONEY_IN_TEXT = re.compile(r"(\d{2,6}(?:\.\d{1,2})?)\s*元|¥\s*(\d{2,6}(?:\.\d{1,2})?)")
+
+# 扫描范围：所有面向用户 / 审查者的文案面。代码注释刻意**不在**范围内 ——
+# 注释里写「旧实现是 128」是历史说明，把它当成报价去比对只会制造噪声。
+PRICE_SCAN_GLOBS = (
+    "README.md",
+    "docs/api/*.md",
+    "docs/spec/metric-dictionary.md",
+    "frontend/public/landing/**/*.html",
+    "ai-service/knowledge/*.json",
+)
+
+
+def sku_prices():
+    """{金额字符串去尾零}：V19 种子里的 base_price 与 off_hours_extra。"""
+    path = ROOT / V19_SKY_SQL
+    if not path.exists():
+        return None, "找不到 " + V19_SKY_SQL
+    prices = set()
+    for m in SKU_PRICE_ROW.finditer(path.read_text(encoding="utf-8")):
+        for raw in m.groups():
+            if raw:
+                prices.add(normalize_money(raw))
+    if not prices:
+        return None, "在 " + V19_SKY_SQL + " 里解析不到任何 SKU 价格（正则与种子格式脱节？）"
+    return prices, ""
+
+
+def normalize_money(raw):
+    """`128` / `128.00` / `128.0` → `128`；`58.50` → `58.5`。只做尾零归一。"""
+    text = str(raw).strip()
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text
+
+
+def price_scan_files():
+    """本次要扫的文件（相对仓库根的 posix 路径集合）。git 不可用时退回 glob 全扫。"""
+    try:
+        proc = subprocess.run(
+            ["git", "-c", "core.quotepath=false", "ls-files", "-z"],
+            cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if proc.returncode == 0:
+            return set(x for x in (proc.stdout or "").split(chr(0)) if x)
+    except Exception:
+        pass
+    return None
+
+
+def check_price_parity():
+    """
+    文档 / landing / FAQ 里出现的**带单位金额**必须落在 SKU 价格集合内。
+
+    为什么只查「带单位」的：不带单位的 128 可能是距离（米）、订单号片段、章节号。
+    这条门禁的判据刻意收窄 —— 宁可漏掉一处裸数字，也不要逼着人给门禁加白名单，
+    白名单一多，这条门禁就退化成「谁都能过」。
+    """
+    prices, err = sku_prices()
+    if prices is None:
+        return False, err, []
+    known = prices | {normalize_money(150)}  # 150：大厅「高额」阈值的默认值（OPS_PARAM）
+    diffs = []
+    scanned = 0
+    tracked = price_scan_files()
+    for pattern in PRICE_SCAN_GLOBS:
+        for path in sorted(ROOT.glob(pattern)):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(ROOT).as_posix()
+            # 本地产物（taste-skill 的 rendered.html 等）不入库，扫它只会让
+            # 本地与 CI 结论不一致；只扫 git 认识的文件（git 不可用时全扫）。
+            if tracked is not None and rel not in tracked:
+                continue
+            scanned += 1
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for lineno, line in enumerate(text.splitlines(), 1):
+                for m in MONEY_IN_TEXT.finditer(line):
+                    amount = normalize_money(m.group(1) or m.group(2) or "")
+                    if amount and amount not in known:
+                        rel = path.relative_to(ROOT).as_posix()
+                        diffs.append("%s:%d 出现 %s 元（SKU 价格集合内没有它）" % (rel, lineno, amount))
+    if diffs:
+        return False, "扫描 %d 个文件，%d 处金额不在 SKU 价格集合内：%s" % (
+            scanned, len(diffs), "；".join(diffs[:5])), diffs
+    return True, "扫描 %d 个文件，金额全部落在 SKU 价格集合内（%d 个取值）" % (
+        scanned, len(known)), []
+
+
+# --------------------------------------------------------------------------
 
 GATE_IDS = ("secrets", "metric-dict", "faq", "error-codes", "page-codes", "role-codes",
-            "state-colors", "md")
+            "state-colors", "md", "price-parity")
 
 
 def main(argv=None):
@@ -783,6 +881,9 @@ def main(argv=None):
     if enabled("md"):
         ok, detail, _ = check_markdown(args.base, args.all_md)
         add("Markdown 三项校验", ok, detail)
+    if enabled("price-parity"):
+        ok, detail, _ = check_price_parity()
+        add("价格口径一致", ok, detail)
 
     print("=" * 74)
     print("静态门禁汇总（tools/ai_flow/gate_check.py）")

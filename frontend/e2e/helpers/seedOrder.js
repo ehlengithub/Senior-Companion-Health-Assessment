@@ -12,6 +12,15 @@
 import { API } from './api'
 
 /**
+ * 默认服务商品：ESCORT（全程陪诊）。
+ *
+ * ADR-0025 起下单必须带 `serviceSkuId`（`OrderCreateDTO` 的 `@NotNull`）。
+ * 这里固定 1 = `V19__service_sku.sql` 种下的全程陪诊，与种子订单 1007 同模板 ——
+ * 夹具本来就声明「默认与 seed 订单 1007 同模板」，价格与必填节点随之成套。
+ */
+const DEFAULT_SERVICE_SKU_ID = 1
+
+/**
  * @param {object} args
  * @param {import('@playwright/test').APIRequestContext} args.famCtx   家属侧的已鉴权 ctx
  * @param {import('@playwright/test').APIRequestContext} args.compCtx  陪诊员侧的已鉴权 ctx
@@ -25,6 +34,7 @@ export async function seedAcceptedOrder({
   opts = {}
 }) {
   const {
+    serviceSkuId = DEFAULT_SERVICE_SKU_ID,
     elderId = 401, // 张德海，绑定 fam001（FRONTEND_CONTRACT §10.8）
     hospital = '海南省人民医院',
     department = '心血管内科',
@@ -39,7 +49,17 @@ export async function seedAcceptedOrder({
   // ⚠️ OrderCreateResultVO 字段是 orderId（不是 id）
   const create = await (
     await famCtx.post(`${API}/order`, {
-      data: { elderId, hospital, department, visitTime, address, longitude, latitude, remark }
+      data: {
+        serviceSkuId,
+        elderId,
+        hospital,
+        department,
+        visitTime,
+        address,
+        longitude,
+        latitude,
+        remark
+      }
     })
   ).json()
   if (create.code !== 200) {

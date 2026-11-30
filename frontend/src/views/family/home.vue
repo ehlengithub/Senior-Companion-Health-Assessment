@@ -476,7 +476,8 @@ v-for="(e, i) in elders" :key="e.id" role="button" tabindex="0"
             <span class="is-num order-card__amt">{{ formatMoney(o.fee) }}</span>
           </div>
           <div class="order-card__body">
-            <div class="order-card__hospital">{{ o.hospital }} · {{ o.department }}</div>
+            <!-- ADR-0025：代办类没有医院 / 科室，退化为服务类型 -->
+            <div class="order-card__hospital">{{ o.hospital ? `${o.hospital} · ${o.department}` : o.serviceTypeLabel }}</div>
             <div class="nl-caption nl-text-muted is-num">{{ formatVisitTime(o.visitTime) }}</div>
             <div class="order-card__foot">
               <div v-if="o.companionName" class="order-card__comp">
@@ -683,7 +684,7 @@ v-for="(e, i) in elders" :key="e.id" role="button" tabindex="0"
             :dot="o.status === 'PENDING' || o.status === 'IN_SERVICE'"
           />
           <div class="desktop-orders__main">
-            <div class="desktop-orders__hospital">{{ o.hospital }} · {{ o.department }}</div>
+            <div class="desktop-orders__hospital">{{ o.hospital ? `${o.hospital} · ${o.department}` : o.serviceTypeLabel }}</div>
             <div class="nl-caption nl-text-muted is-num">{{ formatVisitTime(o.visitTime) }}</div>
           </div>
           <div class="desktop-orders__comp">

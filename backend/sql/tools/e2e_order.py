@@ -160,8 +160,11 @@ def future_visit(days_ahead=2, hour=10, weekend=None):
 
 
 def create_order(token, elder_id=ELDER_OWN, visit=None, hospital="海南省人民医院",
-                 department="心血管内科", address="海南省海口市秀英区秀华路19号", fee=None):
+                 department="心血管内科", address="海南省海口市秀英区秀华路19号", fee=None,
+                 service_sku_id=1):
+    """下单（ADR-0025 起 serviceSkuId 必填；默认 1 = 全程陪诊，与 V19 种子一致）。"""
     payload = {
+        "serviceSkuId": service_sku_id,
         "elderId": elder_id,
         "hospital": hospital,
         "department": department,
@@ -341,6 +344,9 @@ def main():
           body.get("code") == 2003, "code=%s" % body.get("code"))
 
     valid_create = {
+        # ADR-0025：serviceSkuId 必填（1 = 全程陪诊）。缺它会在参数校验阶段 400，
+        # 那条用例就测不到「角色门槛」了 —— 与下面 353 行的注释同一个道理。
+        "serviceSkuId": 1,
         "elderId": ELDER_OWN, "hospital": "海南省人民医院", "department": "心血管内科",
         "visitTime": future_visit(), "address": "海南省海口市秀英区秀华路19号",
     }

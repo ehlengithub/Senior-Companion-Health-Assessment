@@ -293,7 +293,7 @@ function goMedication() {
             <NlStatusChip :status="o.status" :text="o.statusLabel" :dot="o.status === 'PENDING' || o.status === 'IN_SERVICE'" />
             <span class="order-item__fee is-num">{{ formatMoney(o.fee) }}</span>
           </div>
-          <div class="order-item__hospital">{{ o.hospital }}</div>
+          <div class="order-item__hospital">{{ o.hospital || o.serviceTypeLabel }}</div>
           <div class="nl-caption nl-text-muted order-item__meta">
             {{ o.department }}<template v-if="o.elderAge != null"> · {{ o.elderAge }}岁</template> · {{ formatVisitTime(o.visitTime) }}
           </div>
@@ -428,7 +428,7 @@ function goMedication() {
             :dot="o.status === 'PENDING' || o.status === 'IN_SERVICE'"
           />
           <div class="desktop-orders__main">
-            <div class="desktop-orders__hospital">{{ o.hospital }}</div>
+            <div class="desktop-orders__hospital">{{ o.hospital || o.serviceTypeLabel }}</div>
             <div class="nl-caption nl-text-muted is-num">
               {{ o.department }}<template v-if="o.elderAge != null"> · {{ o.elderAge }}岁</template> · {{ formatVisitTime(o.visitTime) }}
             </div>

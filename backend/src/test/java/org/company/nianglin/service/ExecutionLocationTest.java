@@ -16,6 +16,7 @@ import org.company.nianglin.mapper.CompanionOrderMapper;
 import org.company.nianglin.mapper.CompanionProfileMapper;
 import org.company.nianglin.mapper.CompanionTrackMapper;
 import org.company.nianglin.mapper.OrderCheckinMapper;
+import org.company.nianglin.mapper.ServiceSkuMapper;
 import org.company.nianglin.mapper.SysUserMapper;
 import org.company.nianglin.security.LoginUser;
 import org.company.nianglin.service.impl.ExecutionServiceImpl;
@@ -113,6 +114,10 @@ class ExecutionLocationTest {
     private MessageService messageService;
     @Mock
     private OrderProgressHub progressHub;
+
+    /** ADR-0025：打卡阈值按订单所属 SKU 取；本类各用例让它在缺省时回落到全局 2000 */
+    @Mock
+    private ServiceSkuMapper serviceSkuMapper;
     @Mock
     private StringRedisTemplate redisTemplate;
     @Mock
@@ -126,7 +131,7 @@ class ExecutionLocationTest {
         given(redisTemplate.opsForValue()).willReturn(valueOperations);
         service = new ExecutionServiceImpl(orderMapper, checkinMapper, trackMapper, sysUserMapper,
                 companionProfileMapper, orderService, fileStorageService, messageService, progressHub,
-                new ObjectMapper(), redisTemplate, new TrackingProperties());
+                new ObjectMapper(), redisTemplate, new TrackingProperties(), serviceSkuMapper);
         ReflectionTestUtils.setField(service, "maxDistanceMeters", 2000);
         loginAs(COMPANION_ID, RoleConstants.COMPANION);
     }

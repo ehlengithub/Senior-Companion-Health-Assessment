@@ -77,6 +77,9 @@ test.describe('订单接口契约', () => {
       const create = await (
         await ctx.post(`${API}/order`, {
           data: {
+            // ADR-0025：serviceSkuId 是 @NotNull（1 = 全程陪诊，与 V19 种子一致）。
+            // 缺了它会在参数校验阶段直接 400，测不到后面的取消链路。
+            serviceSkuId: 1,
             elderId: SEED.elderProfileBound,
             hospital: '海南省人民医院',
             department: '心血管内科',

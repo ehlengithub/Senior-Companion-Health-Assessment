@@ -25,8 +25,8 @@ updatedAt: "2026-10-20"
 metrics:
   # ==================== 就医 ====================
   - key: elder.visit.order_count
-    name: 就医次数
-    scope: 单个老人档案在统计区间内「已完成」的陪诊订单数
+    name: 服务次数
+    scope: 单个老人档案在统计区间内「已完成」的服务订单数（全部 SKU 都算一次，代办类也计入；ADR-0025）
     period: 统计区间（默认 30 天、最多 366 天、闭区间）
     source: companion_order(elder_id, status, visit_time)
     formula: "COUNT(status IN ('COMPLETED','REVIEWED'))"
@@ -51,8 +51,8 @@ metrics:
         field: companionCount
 
   - key: elder.summary.recent_visit_count
-    name: 近期就医次数
-    scope: 家庭健康协同首页里，该老人在统计区间内已完成的陪诊订单数
+    name: 近期服务次数
+    scope: 家庭健康协同首页里，该老人在统计区间内已完成的服务订单数（全部 SKU 都算一次；ADR-0025）
     period: 统计区间（默认 30 天、最多 366 天、闭区间）
     source: companion_order(elder_id, status, visit_time)
     formula: "COUNT(status IN ('COMPLETED','REVIEWED'))"

@@ -8,28 +8,35 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.company.nianglin.common.PageResult;
 import org.company.nianglin.common.Result;
+import org.company.nianglin.common.ResultCode;
+import org.company.nianglin.exception.BusinessException;
 import org.company.nianglin.constant.RoleConstants;
 import org.company.nianglin.dto.OrderCancelDTO;
 import org.company.nianglin.dto.OrderCompleteDTO;
 import org.company.nianglin.dto.OrderCreateDTO;
 import org.company.nianglin.dto.OrderHallQuery;
 import org.company.nianglin.dto.OrderQuery;
+import org.company.nianglin.dto.OrderQuoteQuery;
 import org.company.nianglin.dto.OrderUrgeDTO;
 import org.company.nianglin.dto.OrderRejectDTO;
 import org.company.nianglin.dto.FeeItemCreateDTO;
 import org.company.nianglin.service.OrderFeeItemService;
 import org.company.nianglin.service.FulfillmentService;
 import org.company.nianglin.service.OrderService;
+import org.company.nianglin.service.ServiceSkuService;
+import org.company.nianglin.vo.HallConfigVO;
 import org.company.nianglin.vo.OrderAcceptResultVO;
 import org.company.nianglin.vo.OrderCreateResultVO;
 import org.company.nianglin.vo.OrderFeeItemSummaryVO;
 import org.company.nianglin.vo.OrderFeeItemVO;
 import org.company.nianglin.vo.OrderFlowResultVO;
+import org.company.nianglin.vo.OrderQuoteVO;
 import org.company.nianglin.vo.OrderTimelineVO;
 import org.company.nianglin.vo.OrderFulfillmentVO;
 import org.company.nianglin.vo.OrderRecommendVO;
 import org.company.nianglin.vo.OrderUrgeResultVO;
 import org.company.nianglin.vo.OrderVO;
+import org.company.nianglin.vo.ServiceSkuVO;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,6 +48,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 
 /**
@@ -76,6 +86,60 @@ public class OrderController {
     /** 履约保障（V3.1）——催单 */
     private final FulfillmentService fulfillmentService;
     private final OrderFeeItemService orderFeeItemService;
+    /** 服务商品与报价（ADR-0025） */
+    private final ServiceSkuService serviceSkuService;
+
+    /* ==================== 服务商品与报价（ADR-0025） ==================== */
+
+    /**
+     * 服务商品列表。
+     *
+     * <p><b>路径必须注册在 {@code /{id}} 之前</b>，否则 {@code skus} 会被当成订单 ID 解析。
+     * Spring 的 {@code @GetMapping("/{id}")} 里 {@code id} 声明为 {@code Long}，
+     * 传 {@code skus} 会先走类型转换失败当成 400 —— 不会误命中，但错误消息很莫名其妙。</p>
+     */
+    @Operation(summary = "服务商品列表",
+            description = "返回一期 6 个服务 SKU（全程陪诊 / 半程陪同 / 短时陪诊 / 代取报告 / "
+                    + "代取药 / 代送资料）。价格是公开信息，全部已登录角色可读；"
+                    + "onlyEnabled=false 时含已停用条目（历史订单回显用）")
+    @GetMapping("/skus")
+    public Result<List<ServiceSkuVO>> skus(
+            @Parameter(description = "是否只返回启用的 SKU，默认 true", example = "true")
+            @RequestParam(value = "onlyEnabled", required = false, defaultValue = "true") boolean onlyEnabled) {
+        return Result.success(serviceSkuService.list(onlyEnabled));
+    }
+
+    /**
+     * 下单前报价（ADR-0025）。
+     *
+     * <p>与 {@code POST /api/order} 共用 {@code ServiceSkuService#quote}，
+     * 因此不可能出现「页面显示 88、入库 98」。</p>
+     */
+    @Operation(summary = "下单前报价",
+            description = "fee = 该 SKU 基础价 + (夜间或周末 ? 该 SKU 加价额 : 0)。"
+                    + "下单时前端不传 fee，由后端用同一口径重算并快照进订单")
+    @PreAuthorize("hasRole('" + RoleConstants.FAMILY + "')")
+    @GetMapping("/quote")
+    public Result<OrderQuoteVO> quote(@Valid OrderQuoteQuery query) {
+        return Result.success(serviceSkuService.quote(query.getServiceSkuId(),
+                parseVisitTime(query.getVisitTime())));
+    }
+
+    /**
+     * 解析报价的预约时间。
+     *
+     * <p>格式错误给中文提示而不是让 Spring 的通用文案露出来：
+     * {@code GET} 的参数类型转换失败会走到 {@code MethodArgumentTypeMismatchException}，
+     * 用户看到的是「Failed to convert property value…」这类开发者文案。</p>
+     */
+    private static LocalDateTime parseVisitTime(String raw) {
+        try {
+            return LocalDateTime.parse(raw.trim(), DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+        } catch (DateTimeParseException e) {
+            throw new BusinessException(ResultCode.PARAM_ERROR,
+                    "visitTime 时间格式应为 yyyy-MM-dd HH:mm:ss");
+        }
+    }
 
     /* ==================== 查询 ==================== */
 
@@ -85,6 +149,16 @@ public class OrderController {
     @GetMapping
     public Result<PageResult<OrderVO>> myOrders(@Valid OrderQuery query) {
         return Result.success(orderService.myOrders(query));
+    }
+
+    @Operation(summary = "接单大厅运营配置",
+            description = "仅 COMPANION。返回「高额」筛选的金额下限（来自运营参数 "
+                    + "hall.high-fee-threshold）。前端不再持有这个数字 —— 上了服务 SKU 之后"
+                    + "同一个阈值在不同服务类型下含义完全不同")
+    @PreAuthorize("hasRole('" + RoleConstants.COMPANION + "')")
+    @GetMapping("/hall/config")
+    public Result<HallConfigVO> hallConfig() {
+        return Result.success(orderService.hallConfig());
     }
 
     @Operation(summary = "待接单订单大厅",

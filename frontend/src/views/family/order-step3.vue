@@ -11,20 +11,20 @@
  * ⚠️ 与骨架版的差异（联调时暴露的两处真实问题）：
  *
  *   1. **删掉了臆造的「上门接送费 ¥30」。** 后端 `companion_order` 只有 `fee` 一个金额，
- *      `OrderServiceImpl#resolveFee` 也只算 128 / 158 两档。骨架版凭空加了一笔
- *      「上门接送费」，让页面合计变成 158/188，而落库只有 `fee` ——
- *      用户看到的钱和系统记的钱永远对不上。这是一期「线上记账 + 线下结算」
- *      下最容易被追着问的地方，不能留。
+ *      `OrderServiceImpl#resolveFee` 也只算一道价。骨架版凭空加了一笔
+ *      「上门接送费」，让页面合计与落库金额对不上 ——
+ *      这是一期「线上记账 + 线下结算」下最容易被追着问的地方，不能留。
  *
- *   2. **提交时不传 `fee`。** 让后端按 `visitTime` 算（工作日白天 128 / 夜间或周末 158）。
- *      前端已有一套 `estimateFee` 用于展示，但那是**镜像不是真源** ——
- *      一旦两边口径漂移，传自家算的值就会把错误金额写进库。
+ *   2. **提交时不传 `fee`，也不再自己算。** ADR-0025 起服务费由
+ *      `ServiceSkuService#quote` 统一给出（页面用 `GET /api/order/quote` 预览，
+ *      下单时后端用同一口径重算并快照）。旧的 `estimateFee` 镜像已删除 ——
+ *      6 个 SKU × 两个时段之后，镜像漂移会从「一个数字不对」变成「六套价格各自漂移」。
  */
-import { computed, reactive, onMounted } from 'vue'
+import { computed, reactive, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { NlPageShell, NlStepHeader, NlCard } from '@/components'
-import { estimateFee } from '@/constants/hospitals'
+import { quoteOrder } from '@/api/order'
 import { useOrderDraftStore } from '@/store/modules/orderDraft'
 import { createOrder } from '@/api/order'
 import { formatDateTime } from '@/utils/format'
@@ -72,18 +72,29 @@ function changeElder() {
   router.push('/family/order/step1')
 }
 
-/** 就诊时间字符串 → Date，用于算预估费用 */
-const visitDate = computed(() => {
-  if (!draft.visitTime) return null
-  // 后端口径 "yyyy-MM-dd HH:mm:ss"，手工拆解而不用 new Date(string) ——
-  // 后者在 iOS Safari 上对带空格的格式解析失败，会得到 Invalid Date
-  const [d, t = '00:00:00'] = draft.visitTime.split(' ')
-  const [y, m, day] = d.split('-').map(Number)
-  const [hh, mm] = t.split(':').map(Number)
-  return new Date(y, m - 1, day, hh, mm)
-})
+/**
+ * 服务类型（ADR-0025）：展示用，并决定「医院 / 科室」这两行要不要出现。
+ */
+const sku = computed(() => draft.serviceSku || null)
 
-const previewFee = computed(() => (visitDate.value ? estimateFee(visitDate.value) : null))
+/* ---------- 报价（ADR-0025）：金额只认后端 ---------- */
+const quote = ref(null)
+const previewFee = computed(() => quote.value?.finalFee || null)
+
+async function loadQuote() {
+  if (!sku.value?.id || !draft.visitTime) {
+    quote.value = null
+    return
+  }
+  try {
+    quote.value = await quoteOrder({ serviceSkuId: sku.value.id, visitTime: draft.visitTime })
+  } catch {
+    // 报价失败不阻断确认页：金额区退回「以订单为准」，提交仍会成功（后端会算）
+    quote.value = null
+  }
+}
+
+onMounted(loadQuote)
 
 async function submit() {
   // ⚠️ in-flight 锁必须在**任何 await 之前**同步置位（连下面那个确认框的 await 都在其后）：
@@ -122,16 +133,19 @@ async function submit() {
   try {
     const result = await createOrder({
       elderId: draft.elderId,
-      hospital: draft.hospital.name,
-      department: draft.department,
+      serviceSkuId: draft.serviceSku.id,
+      // 代办类可能没有医院 / 科室（ADR-0025）：不传而不是传空串 ——
+      // 后端按 SKU 的 requiresHospital / requiresDepartment 判定，空串会被当成「填了空」
+      hospital: draft.hospital?.name || undefined,
+      department: draft.department || undefined,
       visitTime: draft.visitTime,
-      address: draft.hospital.address,
+      address: draft.hospital?.address || draft.addressFallback,
       // ⚠️ 经纬度必须带：不传的话订单坐标写成 NULL，
       //    M5 打卡的「是否到达陪诊地点」距离校验会被静默跳过（见 OrderCreateDTO 类注释）
-      longitude: draft.hospital.longitude,
-      latitude: draft.hospital.latitude,
+      longitude: draft.hospital?.longitude,
+      latitude: draft.hospital?.latitude,
       remark: form.remark || undefined
-      // 刻意不传 fee：由后端 resolveFee 按 visitTime 计算，前端不参与定价
+      // 刻意不传 fee：由后端按订单所属 SKU 计算并快照，前端不参与定价
     })
 
     ElMessage.success(`订单已提交，订单号 ${result.orderNo}`)
@@ -181,16 +195,22 @@ function back() {
           </span>
         </li>
         <li class="row">
-          <span class="row__key">陪诊医院</span>
+          <span class="row__key">服务类型</span>
           <span class="row__val">
-            <span class="nl-h3">{{ draft.hospital?.name || '—' }}</span>
-            <span class="nl-caption nl-text-muted">{{ draft.hospital?.level }}</span>
+            <span class="nl-h3">{{ sku?.name || '—' }}</span>
           </span>
         </li>
-        <li class="row">
+        <li v-if="draft.hospital?.name" class="row">
+          <span class="row__key">医院</span>
+          <span class="row__val">
+            <span class="nl-h3">{{ draft.hospital.name }}</span>
+            <span class="nl-caption nl-text-muted">{{ draft.hospital.level }}</span>
+          </span>
+        </li>
+        <li v-if="draft.department" class="row">
           <span class="row__key">就诊科室</span>
           <span class="row__val">
-            <span class="nl-body">{{ draft.department || '—' }}</span>
+            <span class="nl-body">{{ draft.department }}</span>
           </span>
         </li>
         <li class="row">
@@ -227,8 +247,11 @@ function back() {
           <span class="is-num fee-row__val">{{ previewFee ? `¥${previewFee}` : '以订单为准' }}</span>
         </div>
         <p class="nl-caption nl-text-muted fee-hint">
-          工作日上午 8 点至下午 6 点为 ¥128，夜间或周末为 ¥158；
-          最终金额以后端按下单时的就诊时间计算为准，此处仅供预览。
+          金额由该服务类型的基础价加「夜间或周末加价」构成；具体价格以下单页实时报价为准。
+          费用仅做线上记账，实际金额在服务完成后由双方线下结清。
+        </p>
+        <p v-if="sku?.durationMinutes" class="nl-caption nl-text-muted fee-hint">
+          参考时长约 {{ sku.durationMinutes }} 分钟；超时部分按费用明细另记，同样在线下结算。
         </p>
       </NlCard>
     </section>

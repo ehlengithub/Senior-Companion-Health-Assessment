@@ -150,6 +150,11 @@ nianglin:
     # 订单大厅默认排序。V3.1 只实现 RECOMMEND（时间临近 + 同服务区域优先）；
     # 传其它值一律 400 而不是静默降级 —— 加权规则引擎在 V3.4 才开放。
     hall-default-sort: RECOMMEND
+    # 大厅「高额」筛选的金额下限（元，ADR-0025）。
+    # 可被 sys_dict（OPS_PARAM: hall.high-fee-threshold）在线覆盖；
+    # 这里的值只在字典缺失 / 读取失败时使用。
+    # ⚠️ 「高额」只过滤当前页，不改变分页语义。
+    hall-high-fee-threshold: 150
 
   # 智能调度（V3.4 · T3）—— 匹配规则引擎的权重与量程
   #

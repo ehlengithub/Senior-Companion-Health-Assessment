@@ -38,6 +38,7 @@ import org.company.nianglin.entity.CompanionProfile;
 import org.company.nianglin.entity.ElderProfile;
 import org.company.nianglin.entity.OrderRejectLog;
 import org.company.nianglin.entity.OrderStatusLog;
+import org.company.nianglin.entity.ServiceSku;
 import org.company.nianglin.entity.SysUser;
 import org.company.nianglin.exception.BusinessException;
 import org.company.nianglin.mapper.CompanionOrderMapper;
@@ -47,6 +48,7 @@ import org.company.nianglin.mapper.ElderProfileMapper;
 import org.company.nianglin.mapper.OrderReadMapper;
 import org.company.nianglin.mapper.OrderRejectLogMapper;
 import org.company.nianglin.mapper.OrderStatusLogMapper;
+import org.company.nianglin.mapper.ServiceSkuMapper;
 import org.company.nianglin.mapper.SysUserMapper;
 import org.company.nianglin.service.MatchingService;
 import org.company.nianglin.service.support.OrderTransitionService;
@@ -58,11 +60,13 @@ import org.company.nianglin.service.MessageService;
 import org.company.nianglin.service.OperationParamService;
 import org.company.nianglin.service.OrderFeeItemService;
 import org.company.nianglin.service.OrderService;
+import org.company.nianglin.service.ServiceSkuService;
 import org.company.nianglin.util.ComplianceCheckUtil;
 import org.company.nianglin.util.RegionCodeResolver;
 import org.company.nianglin.service.support.matching.MatchingWeights;
 import org.company.nianglin.service.support.matching.OrderMatchRank;
 import org.company.nianglin.util.MaskUtil;
+import org.company.nianglin.vo.HallConfigVO;
 import org.company.nianglin.vo.OrderAcceptResultVO;
 import org.company.nianglin.vo.OrderCreateResultVO;
 import org.company.nianglin.vo.OrderFulfillmentVO;
@@ -80,7 +84,6 @@ import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -95,6 +98,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -149,13 +153,9 @@ public class OrderServiceImpl implements OrderService {
                     + "return redis.call('INCR', KEYS[1])",
             Long.class);
 
-    /** 基础服务费（工作日 08:00–18:00） */
-    private static final BigDecimal BASE_FEE = new BigDecimal("128.00");
-    /** 夜间或周末加价 */
-    private static final BigDecimal OFF_HOURS_EXTRA = new BigDecimal("30.00");
-    /** 夜间时段起点 / 终点（18 点后、8 点前） */
-    private static final int NIGHT_START_HOUR = 18;
-    private static final int NIGHT_END_HOUR = 8;
+    // 服务费不再有类常量（ADR-0025）：基数与加价额已迁到 service_sku 行上，
+    // 公式本体在 ServiceSkuServiceImpl#calcFee。保留常量就等于两份真源，
+    // 而两份真源必然有一份先过期 —— 对账场景下「差一分钱」是要被追问的。
 
     private static final int MAX_SERVICE_PHOTOS = 6;
 
@@ -195,6 +195,22 @@ public class OrderServiceImpl implements OrderService {
      * 本类有 5 处测试用位置参数构造它，中间插一个会让所有调用点静默错位。</p>
      */
     private final OrderCheckinMapper orderCheckinMapper;
+
+    /**
+     * 服务商品与报价（ADR-0025）——下单时取 SKU、算快照价、读必填节点集。
+     *
+     * <p>放在构造参数<b>末尾</b>：本类有 5 处测试用位置参数构造它，
+     * 中间插一个会让所有调用点静默错位（同 {@code orderCheckinMapper} 的注释）。</p>
+     */
+    private final ServiceSkuService serviceSkuService;
+
+    /**
+     * 读 SKU 行本身（不是报价）——完结校验要拿 {@code required_nodes}。
+     *
+     * <p>不放进 {@code ServiceSkuService} 是因为那里全是**展示面**口径（VO / 报价），
+     * 而这里是履约校验内部的读取。混在一起会让接口越来越肥且越来越难测。
+     */
+    private final ServiceSkuMapper serviceSkuMapper;
 
     /**
      * 「完成服务前必须有打卡留痕」开关（closure-2026-11 · P0-3）。
@@ -279,6 +295,13 @@ public class OrderServiceImpl implements OrderService {
         // 归属校验复用 M3：家属只能给自己绑定的老人下单（不是自己家的 → 2006 / 档案不存在 → 2001）
         ElderProfile elder = elderService.requireAccessible(dto.getElderId());
 
+        // 服务商品（ADR-0025）——停用 / 不存在一律 3013，必填项由 SKU 决定
+        ServiceSku sku = serviceSkuService.requireEnabled(dto.getServiceSkuId());
+        String hospital = requireBySku(dto.getHospital(), sku, true,
+                "请填写医院名称", sku.getName() + "需要指定医院");
+        String department = requireBySku(dto.getDepartment(), sku, false,
+                "请填写就诊科室", sku.getName() + "需要指定就诊科室");
+
         if (!dto.getVisitTime().isAfter(LocalDateTime.now())) {
             throw new BusinessException(ResultCode.ORDER_TIME_INVALID);
         }
@@ -287,8 +310,12 @@ public class OrderServiceImpl implements OrderService {
         order.setOrderNo(nextOrderNo());
         order.setFamilyId(me.userId());
         order.setElderId(elder.getId());
-        order.setHospital(dto.getHospital().trim());
-        order.setDepartment(dto.getDepartment().trim());
+        // 两个快照列：service_type 是 code（永答得出「当时是什么服务」），
+        // service_sku_id 是关联（便于统计与配置追溯）。SKU 停用/改价都不影响本单。
+        order.setServiceSkuId(sku.getId());
+        order.setServiceType(sku.getSkuCode());
+        order.setHospital(hospital);
+        order.setDepartment(department);
         order.setVisitTime(dto.getVisitTime());
         order.setAddress(dto.getAddress().trim());
         // 区域码在**写入时**解析，而不是等匹配时再算：
@@ -304,7 +331,9 @@ public class OrderServiceImpl implements OrderService {
         order.setLatitude(point[1]);
         order.setRemark(clearable(dto.getRemark()));
         order.setStatus(OrderStatus.PENDING.name());
-        order.setFee(resolveFee(dto.getFee(), dto.getVisitTime()));
+        // 价格是**下单快照**（ADR-0025）：管理员日后调 SKU 价格不影响本单。
+        // 不传 fee 时按 SKU 算；传了就按传的算（仅历史兼容，新代码不应依赖此行为）。
+        order.setFee(resolveFee(dto.getFee(), sku, dto.getVisitTime()));
         order.setPaymentStatus(PaymentStatus.UNPAID.name());
         order.setArbitrateFlag(0);
         // 乐观锁字段必须显式给初值：@Version 参与 UPDATE 的 WHERE 条件，
@@ -571,6 +600,21 @@ public class OrderServiceImpl implements OrderService {
 
         sortByMatch(candidates, profile, sortKey);
         return paginate(candidates, query, true, trueTotal);
+    }
+
+    /**
+     * 大厅运营配置（ADR-0025 · D8）：目前只有「高额」阈值。
+     *
+     * <p>取值优先级：{@code sys_dict} 的 {@code OPS_PARAM: hall.high-fee-threshold}
+     * → {@code application.yml} 默认值。运营参数服务在纯单测里可能为 {@code null}
+     * （与 {@code urgeGate()} 同一回落口径），此时直接用配置默认值。</p>
+     */
+    @Override
+    public HallConfigVO hallConfig() {
+        int threshold = operationParamService == null
+                ? fulfillmentProperties.getHallHighFeeThreshold()
+                : operationParamService.getInt(OperationParam.HALL_HIGH_FEE_THRESHOLD);
+        return new HallConfigVO().setHighFeeThreshold(threshold);
     }
 
     /**
@@ -944,8 +988,13 @@ public class OrderServiceImpl implements OrderService {
      * 更要紧的是订单一旦完成就<b>再也补不了打卡</b>（打卡要求订单处于已接单或服务中），
      * 事后要证明「确实到院了、确实取药了」，系统里没有任何证据。</p>
      *
-     * <p><b>只认 {@code ARRIVE} / {@code FINISH} 两个节点</b>：出发打卡证明不了到院，
-     * 凭证链不能断在关键节点。</p>
+     * <p><b>要哪些节点由订单所属 SKU 的 {@code required_nodes} 决定（ADR-0025）</b>：
+     * 全程陪诊要 6 个、半程/短时跳过「取药」、代办类只要「出发/到院/完成」。
+     * 一期把 {@code ARRIVE + FINISH} 写死在这里，对代办单是不成立的 ——
+     * 代取报告不存在「就诊中」，更不存在「取药」。</p>
+     *
+     * <p>{@code required_nodes} 是<b>必须集，不是白名单</b>：不在集里的节点仍然可以打，
+     * 只是不打卡也能完结订单。校验只判「必需的那几个是否都存在」。</p>
      *
      * <p><b>不选「自动补一条 FINISH 打卡」</b>：自动补录等于让「系统替陪诊员声称他完成了服务」，
      * 与「留痕 = 陪诊员真实动作」的语义冲突。宁可拒绝，也不伪造证据。</p>
@@ -957,14 +1006,62 @@ public class OrderServiceImpl implements OrderService {
         if (Boolean.FALSE.equals(requireCheckinOnComplete)) {
             return;
         }
-        Long count = orderCheckinMapper.selectCount(Wrappers.<OrderCheckin>lambdaQuery()
-                .eq(OrderCheckin::getOrderId, order.getId())
-                .in(OrderCheckin::getNode,
-                        List.of(CheckinNode.ARRIVE.name(), CheckinNode.FINISH.name())));
-        if (count == null || count <= 0) {
-            throw new BusinessException(ResultCode.ORDER_CHECKIN_REQUIRED,
-                    "请先完成「到院」打卡再结束服务");
+        List<CheckinNode> required = requiredNodesOf(order);
+        if (required.isEmpty()) {
+            // 兜底：与一期口径一致（到院 + 完成）。走到这里说明 SKU 行缺失或配置被写坏，
+            // 宁可回到最严的老规则，也不能因为「读不到配置」变成「什么卡都不用打」。
+            required = List.of(CheckinNode.ARRIVE, CheckinNode.FINISH);
+            log.warn("订单所属 SKU 未配必填节点，回落到 到院+完成 | orderId={} | serviceType={}",
+                    order.getId(), order.getServiceType());
         }
+        List<String> names = required.stream().map(CheckinNode::name).toList();
+        List<OrderCheckin> rows = orderCheckinMapper.selectList(Wrappers.<OrderCheckin>lambdaQuery()
+                .eq(OrderCheckin::getOrderId, order.getId())
+                .in(OrderCheckin::getNode, names));
+        Set<String> finished = rows == null ? Set.of()
+                : rows.stream().map(OrderCheckin::getNode).collect(Collectors.toSet());
+        List<String> missing = required.stream()
+                .filter(node -> !finished.contains(node.name()))
+                .map(CheckinNode::getLabel)
+                .toList();
+        if (!missing.isEmpty()) {
+            // 动态文案：默认 message 只能是通用句，缺的是哪几个节点必须当场说清楚
+            throw new BusinessException(ResultCode.ORDER_CHECKIN_REQUIRED,
+                    "请先完成「" + String.join("、", missing) + "」打卡再结束服务");
+        }
+    }
+
+    /**
+     * 订单所属 SKU 的必填打卡节点（ADR-0025）。
+     *
+     * <p>只认订单上的 {@code service_sku_id}；读不到（历史数据 / SKU 被删）
+     * 或解析失败时返回空列表，由调用方决定回落到最严的「到院 + 完成」。
+     * 解析失败<b>不抛异常</b>：完结订单的主路径不应该因为一行配置脏了就 500，
+     * 但也不能默默放行 —— 所以回落 + WARN，行为可见且可排查。</p>
+     */
+    private List<CheckinNode> requiredNodesOf(CompanionOrder order) {
+        if (order.getServiceSkuId() == null) {
+            return List.of();
+        }
+        ServiceSku sku = serviceSkuMapper.selectById(order.getServiceSkuId());
+        if (sku == null || sku.getRequiredNodes() == null || sku.getRequiredNodes().isBlank()) {
+            return List.of();
+        }
+        List<CheckinNode> nodes = new ArrayList<>();
+        for (String part : sku.getRequiredNodes().split(",")) {
+            String value = part.trim();
+            if (value.isEmpty()) {
+                continue;
+            }
+            CheckinNode node = CheckinNode.of(value);
+            if (node == null) {
+                log.warn("SKU 必填节点配置含非法值，已忽略 | skuCode={} | node={}",
+                        sku.getSkuCode(), value);
+                continue;
+            }
+            nodes.add(node);
+        }
+        return nodes;
     }
 
     /* ================================================================== */
@@ -1523,24 +1620,51 @@ public class OrderServiceImpl implements OrderService {
     }
 
     /**
-     * 服务费：传了就用传的（只做两位小数归一），没传就按规则算。
+     * 服务费：传了就用传的（只做两位小数归一），没传就按订单所属 SKU 算。
      *
-     * <p>规则：工作日 08:00–18:00 收 {@code 128.00}；夜间（18 点后或 8 点前）
-     * 或周末加 {@code 30.00}。规则写在后端而不是前端，是因为价格若由前端决定，
-     * 改价就得等前端发版，而且用户改一个请求体就能改价。</p>
+     * <p>规则（ADR-0025）：{@code fee = sku.basePrice + (夜间或周末 ? sku.offHoursExtra : 0)}。
+     * 夜间 = {@code hour >= 18 || hour < 8}，周末 = 周六 / 周日。
+     * 公式本体在 {@code ServiceSkuServiceImpl#calcFee}，与报价接口共用 ——
+     * 这里<b>不</b>再写一份，否则又会出现「页面显示 88、入库 98」。</p>
+     *
+     * <p>为什么 {@code given} 分支保留：历史客户端 / 脚本可能带着旧口径的 {@code fee}
+     * 调用，直接报错会中断它们的调用链。新代码（含本仓库前端）一律不传。</p>
      */
-    private BigDecimal resolveFee(BigDecimal given, LocalDateTime visitTime) {
+    private BigDecimal resolveFee(BigDecimal given, ServiceSku sku, LocalDateTime visitTime) {
         if (given != null) {
             if (given.signum() < 0) {
                 throw new BusinessException(ResultCode.PARAM_ERROR, "服务费不能为负数");
             }
             return given.setScale(2, RoundingMode.HALF_UP);
         }
-        DayOfWeek dayOfWeek = visitTime.getDayOfWeek();
-        boolean weekend = dayOfWeek == DayOfWeek.SATURDAY || dayOfWeek == DayOfWeek.SUNDAY;
-        int hour = visitTime.getHour();
-        boolean night = hour >= NIGHT_START_HOUR || hour < NIGHT_END_HOUR;
-        return (weekend || night) ? BASE_FEE.add(OFF_HOURS_EXTRA) : BASE_FEE;
+        return serviceSkuService.calcFee(sku, visitTime);
+    }
+
+    /**
+     * 按 SKU 的两个必填开关判定医院 / 科室。
+     *
+     * <p>ADR-0025：代办类没有科室、{@code DELIVER_DOC} 连医院都没有，所以两个字段从
+     * 「DTO 上的 {@code @NotBlank}」改为这里按 SKU 判定。空值返回 {@code null}
+     * 而<b>不是空串</b> —— 「没填」与「填了空」在 SQL 里不能合一。
+     */
+    private static String requireBySku(String value, ServiceSku sku,
+                                       boolean hospital, String missingMsg, String reasonMsg) {
+        boolean required = hospital
+                ? (sku.getRequiresHospital() != null && sku.getRequiresHospital() == 1)
+                : (sku.getRequiresDepartment() != null && sku.getRequiresDepartment() == 1);
+        String trimmed = value == null ? null : value.trim();
+        if (trimmed == null || trimmed.isEmpty()) {
+            if (required) {
+                throw new BusinessException(ResultCode.PARAM_ERROR, missingMsg);
+            }
+            return null;
+        }
+        if (!required) {
+            // 不必填却传了：保留（代办单也可能确实知道是哪个医院、哪个科）
+            log.debug("SKU 不要求该字段但客户端传了，按原值落库 | sku={} | value={}",
+                    sku.getSkuCode(), trimmed);
+        }
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     /* ================================================================== */

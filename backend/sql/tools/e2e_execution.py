@@ -205,6 +205,8 @@ def create_order(token, elder_id=ELDER_OWN, with_point=True, days_ahead=3, hospi
     while visit.weekday() >= 5:
         visit += dt.timedelta(days=1)
     payload = {
+        # ADR-0025：serviceSkuId 必填（1 = 全程陪诊，与 V19 种子一致）
+        "serviceSkuId": 1,
         "elderId": elder_id,
         "hospital": hospital,
         "department": "心血管内科",
@@ -358,6 +360,7 @@ def main():
               "FROM `companion_order` WHERE `id`=%s;" % order_half)))
 
     _, body = call("POST", "/order", {
+        "serviceSkuId": 1,
         "elderId": ELDER_OWN, "hospital": "海南省人民医院", "department": "心血管内科",
         "visitTime": (dt.datetime.now() + dt.timedelta(days=5)).replace(
             hour=10, minute=0, second=0, microsecond=0).strftime("%Y-%m-%d %H:%M:%S"),

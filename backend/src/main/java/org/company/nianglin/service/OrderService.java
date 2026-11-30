@@ -10,6 +10,7 @@ import org.company.nianglin.dto.OrderQuery;
 import org.company.nianglin.dto.OrderRejectDTO;
 import org.company.nianglin.entity.CompanionOrder;
 import org.company.nianglin.security.LoginUser;
+import org.company.nianglin.vo.HallConfigVO;
 import org.company.nianglin.vo.OrderAcceptResultVO;
 import org.company.nianglin.vo.OrderCreateResultVO;
 import org.company.nianglin.vo.OrderFulfillmentVO;
@@ -81,6 +82,14 @@ public interface OrderService {
      * ID 升序兜底，保证分页不重不漏。响应结构零变更。</p>
      */
     PageResult<OrderVO> hall(OrderHallQuery query);
+
+    /**
+     * 接单大厅的运营侧配置（ADR-0025 · D8）。
+     *
+     * <p>目前只有「高额」阈值：它原本写死在前端常量里，上了 SKU 之后
+     * 同一个数字在不同服务类型下含义完全不同，必须由后端给。</p>
+     */
+    HallConfigVO hallConfig();
 
     /** 订单详情（须为相关方） */
     OrderVO detail(Long orderId);

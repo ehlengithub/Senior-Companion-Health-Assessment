@@ -319,7 +319,7 @@ w()
 
 # ============================================================ 3. sys_dict
 w("-- =============================================================================")
-w("-- 3. sys_dict —— 数据字典（45 条：医院 10 / 科室 15 / 服务类型 3 /")
+w("-- 3. sys_dict —— 数据字典（45 条：医院 10 / 科室 15 / 服务类型 3（ADR-0025 起已停用）/")
 w("--                 投诉类型 6 / 结算状态 2 / 行动能力 3 / 订单状态 6）")
 w("-- =============================================================================")
 w("INSERT INTO `sys_dict` (`id`,`dict_type`,`dict_code`,`dict_label`,`dict_value`,`sort_no`,`status`) VALUES")
@@ -329,8 +329,13 @@ for i, (hn, ha) in enumerate(HOSPITALS):
     dict_rows.append((did, "HOSPITAL", "H%02d" % (i + 1), hn, ha, i + 1, 1)); did += 1
 for i, dn in enumerate(DEPARTMENTS):
     dict_rows.append((did, "DEPARTMENT", "D%02d" % (i + 1), dn, "", i + 1, 1)); did += 1
+# ADR-0025（V19）：三条旧 SERVICE_TYPE 字典项**保留但停用**（status=0）。
+# 服务类型已迁到 `service_sku` 表（价格 / 必填节点 / 距离阈值等 8 个属性，字典表装不下）。
+# 不删行：`dict_code` 可能被历史数据引用，删除会让审计更难解释；
+# 但必须把 status 写成 0 —— 否则 V19 的 UPDATE 会被本生成器重跑后抹回去。
+# 对应迁移：backend/sql/V19__service_sku.sql 第五节。
 for i, (c, l) in enumerate([("ESCORT", "全程陪诊"), ("HALF", "半程陪同"), ("GUIDE", "院内引导")]):
-    dict_rows.append((did, "SERVICE_TYPE", c, l, "", i + 1, 1)); did += 1
+    dict_rows.append((did, "SERVICE_TYPE", c, l, "", i + 1, 0)); did += 1
 for i, (c, l) in enumerate([("LATE", "迟到/未按时到达"), ("ATTITUDE", "服务态度差"),
                             ("INCOMPLETE", "服务未完成"), ("FEE_DISPUTE", "费用纠纷"),
                             ("PRIVACY", "隐私泄露"), ("OTHER", "其他")]):
