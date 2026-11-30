@@ -1,6 +1,7 @@
 package org.company.nianglin.config;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.company.nianglin.constant.CorsConstants;
 import org.company.nianglin.security.ElderReadOnlyInterceptor;
 import org.springframework.beans.factory.annotation.Value;
@@ -27,12 +28,10 @@ public class WebMvcConfig implements WebMvcConfigurer {
     private static final String API_PATH_PATTERN = "/api/**";
 
     private final ElderReadOnlyInterceptor elderReadOnlyInterceptor;
+    private final FileStorageProperties fileStorageProperties;
 
     @Value("${nianglin.cors.allowed-origins:" + CorsConstants.DEFAULT_ALLOWED_ORIGINS + "}")
     private String[] allowedOrigins;
-
-    @Value("${nianglin.file.upload-dir:./uploads}")
-    private String uploadDir;
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
@@ -52,11 +51,16 @@ public class WebMvcConfig implements WebMvcConfigurer {
      * 前端图片全裂，而错误信息是 404 —— 排查方向完全被带偏。
      * {@code file:} 前缀表示「磁盘绝对/相对路径」，与 {@code classpath:} 区分开，
      * 确保读取的是运行时写入目录而不是打包进 jar 的静态资源。</p>
+     *
+     * <p>⚠️ OSS 模式（ADR-0024）下 {@code /uploads/**} 会被 {@code UploadRedirectController}
+     * 抢先接管（控制器的优先级高于静态资源处理器），这里要先把对象键换成签名地址。
+     * 本映射仍保留，主要供 {@code provider=local} 使用；OSS 模式下它能处理的只剩
+     * 「本地残留的非上传产物」（如种子占位头像 {@code /uploads/avatar/default.png}）。</p>
      */
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
         registry.addResourceHandler("/uploads/**")
-                .addResourceLocations("file:" + normalizeDir(uploadDir));
+                .addResourceLocations("file:" + normalizeDir(fileStorageProperties.getUploadDir()));
     }
 
     /** 保证目录以 {@code /} 结尾，否则 Spring 会把最后一段当成文件名拼出错误路径 */

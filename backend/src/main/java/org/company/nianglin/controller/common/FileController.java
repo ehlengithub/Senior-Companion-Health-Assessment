@@ -12,7 +12,7 @@ import org.company.nianglin.exception.BusinessException;
 import org.company.nianglin.security.SecurityUtils;
 import org.company.nianglin.service.FileStorageService;
 import org.company.nianglin.vo.FileUploadVO;
-import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -96,22 +96,29 @@ public class FileController {
     @Operation(summary = "读取资质证件（受控）",
             description = "资质证件（bizType=COMPANION_CERT）的原始 URL 已被 /uploads 守卫拦截，"
                     + "只能经本端点读取。仅上传人本人或管理员可访问；其余业务类型（头像 / 打卡照片 / 聊天媒体）"
-                    + "仍走 /uploads 公开直连，无需本端点")
+                    + "仍走 /uploads 公开直连，无需本端点。"
+                    + "存储后端为阿里云 OSS 时，文件流由服务端转发（不回 302），因此证件不会产生可泄露的直链")
     @PreAuthorize("isAuthenticated()")
     @GetMapping("/cert")
     public ResponseEntity<Resource> downloadCert(@RequestParam("url") String url) {
         boolean admin = RoleConstants.ADMIN.equals(SecurityUtils.currentRole());
         FileStorageService.CertContent content =
                 fileStorageService.loadCert(url, SecurityUtils.currentUserId(), admin);
-        Resource resource = new FileSystemResource(content.path());
+        // 存储后端可能是 OSS，拿不到磁盘 Path —— 统一走 InputStreamResource（ADR-0024 D3）
+        Resource resource = new InputStreamResource(content.stream(), content.originName());
         ContentDisposition disposition = ContentDisposition.inline()
                 .filename(content.originName(), StandardCharsets.UTF_8)
                 .build();
-        return ResponseEntity.ok()
+        ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
                 .contentType(resolveMediaType(content.contentType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
-                .header("X-Content-Type-Options", "nosniff")
-                .body(resource);
+                .header("X-Content-Type-Options", "nosniff");
+        if (content.length() > 0) {
+            // 长度已知才下发 Content-Length：本地实现的 probeContentType 拿不到 size 时
+            // 谎报 0 会让浏览器截断响应
+            builder.contentLength(content.length());
+        }
+        return builder.body(resource);
     }
 
     /** 按落库的真实 MIME 构造响应类型，非法值兜底为二进制流 */

@@ -10,17 +10,13 @@ import org.company.nianglin.entity.SysFile;
 import org.company.nianglin.exception.BusinessException;
 import org.company.nianglin.mapper.SysFileMapper;
 import org.company.nianglin.service.FileStorageService;
+import org.company.nianglin.service.storage.ObjectStore;
 import org.company.nianglin.vo.FileUploadVO;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.UUID;
@@ -42,13 +38,15 @@ import java.util.UUID;
  * 也可以在多人同时上传时互相覆盖。UUID 重命名一次解决两个，
  * 原始名只作为 {@code origin_name} 记录下来供人工核对。</p>
  *
- * <h3>分级限额与流式落盘（M13，ADR-0011）</h3>
+ * <h3>分级限额与流式写入（M13，ADR-0011 / V3.8，ADR-0024）</h3>
  *
  * <p>servlet {@code max-file-size} 全局提到 50MB（服务聊天媒体）后，代码层按
  * bizType 分级守住原防线：{@code CHAT ≤ 50MB}，其余一律 {@code ≤ 10MB}。</p>
  *
  * <p>50MB 的文件<b>不允许 {@code getBytes()} 整体读进堆</b>：先从流里读前 12 字节
- * 判型，再流式拷贝剩余字节落盘，堆上任何时刻只有 12 字节的头部缓冲。</p>
+ * 判型，再把「头部 12 字节 + 剩余内容」按顺序拼成一条流交给
+ * {@link ObjectStore#put}，堆上任何时刻只有 12 字节的头部缓冲。
+ * 之所以不落本地临时文件再上传：那会多一份磁盘 IO，还要在每个退出路径上删临时文件。</p>
  *
  * @author 银龄伴诊团队
  * @since M5
@@ -67,9 +65,7 @@ public class FileStorageServiceImpl implements FileStorageService {
     private static final long CHAT_MAX_BYTES = 50L * 1024 * 1024;
 
     private final SysFileMapper sysFileMapper;
-
-    @Value("${nianglin.file.upload-dir:./uploads}")
-    private String uploadDir;
+    private final ObjectStore objectStore;
 
     @Override
     public FileUploadVO store(MultipartFile file, String bizType, Long bizId, Long uploaderId) {
@@ -81,10 +77,10 @@ public class FileStorageServiceImpl implements FileStorageService {
         String ext;
         String monthDir;
         String storedName;
-        Path target;
-        // 判型与落盘必须共用同一条流：只读前 12 字节识别类型，随后从消费点续传。
+        String objectKey;
+        // 判型与写入必须共用同一条流：只读前 12 字节识别类型，随后从消费点续传。
         // 不能判型后再 file.getInputStream() 开第二条 —— 部分实现会从头再读，
-        // 头部 12 字节就会在落盘文件里重复出现（文件损坏）。
+        // 头部 12 字节就会在落库对象里重复出现（文件损坏）。
         try (InputStream in = file.getInputStream()) {
             byte[] header = in.readNBytes(MIN_HEADER_BYTES);
             ext = detectExtension(header);
@@ -102,16 +98,13 @@ public class FileStorageServiceImpl implements FileStorageService {
             }
             monthDir = UploadPathLayout.monthDir(LocalDateTime.now());
             storedName = UUID.randomUUID().toString().replace("-", "") + "." + ext;
-            target = Paths.get(uploadDir, monthDir).resolve(storedName);
-            // 目录必须先于输出流创建：newOutputStream 不会自动建父目录，
-            // 每月首个文件就会因月份目录不存在而失败
-            Files.createDirectories(target.getParent());
-            try (OutputStream out = Files.newOutputStream(target)) {
-                out.write(header);
-                in.transferTo(out);
-            }
+            objectKey = UploadPathLayout.objectKey(monthDir, storedName);
+            // 头部已消费，剩余内容要从消费点续传：把两者首尾相接交给存储层，
+            // 堆上只多出 12 字节（见类注释「分级限额与流式写入」）
+            objectStore.put(objectKey, new java.io.SequenceInputStream(new java.io.ByteArrayInputStream(header), in),
+                    file.getSize(), contentTypeOf(ext));
         } catch (IOException e) {
-            log.error("文件读取/落盘失败 | uploadDir={} | {}", uploadDir, e.getMessage());
+            log.error("文件读取失败 | objectKey={} | {}", objectKeyOrNull(file), e.getMessage());
             throw new BusinessException(ResultCode.SYSTEM_ERROR, "文件保存失败，请稍后重试");
         }
 
@@ -120,7 +113,10 @@ public class FileStorageServiceImpl implements FileStorageService {
         record.setOriginName(clearable(file.getOriginalFilename()));
         record.setStoredName(storedName);
         record.setUrl(UploadPathLayout.url(monthDir, storedName));
-        record.setStorePath(uploadDir + "/" + monthDir + "/" + storedName);
+        // 登记表里存「对象键」而不是磁盘绝对路径：换存储后端后这个值仍然有意义
+        // （历史行仍是 ./uploads/202609/x.jpg 形态，只有 loadCert 的读取路径会用到它，
+        //   而那条路径已改为「按登记行反查 URL 再取流」，不再解析这个字段的目录语义）
+        record.setStorePath(objectKey);
         record.setSize(file.getSize());
         record.setExt(ext);
         record.setContentType(file.getContentType());
@@ -135,7 +131,7 @@ public class FileStorageServiceImpl implements FileStorageService {
 
     @Override
     public CertContent loadCert(String url, Long requesterId, boolean isAdmin) {
-        if (url == null || !url.startsWith("/uploads/")) {
+        if (url == null || !url.startsWith(UploadPathLayout.URL_PREFIX)) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "证件地址不合法");
         }
         SysFile file = sysFileMapper.selectOne(new LambdaQueryWrapper<SysFile>()
@@ -144,7 +140,7 @@ public class FileStorageServiceImpl implements FileStorageService {
         if (file == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "证件不存在");
         }
-        // 只有资质证件走受控端点；头像 / 打卡照片 / 聊天媒体仍由 /uploads 公开直连
+        // 只有资质证件走受控端点；头像 / 打卡照片 / 聊天媒体仍由 /uploads 直连
         if (!FileBizType.COMPANION_CERT.name().equals(file.getBizType())) {
             throw new BusinessException(ResultCode.FORBIDDEN, "该文件不属于受控证件");
         }
@@ -152,14 +148,50 @@ public class FileStorageServiceImpl implements FileStorageService {
         if (!isAdmin && !Objects.equals(requesterId, file.getUploaderId())) {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权查看该证件");
         }
-        Path path = file.getStorePath() == null ? null : Paths.get(file.getStorePath());
-        if (path == null || !Files.exists(path)) {
-            throw new BusinessException(ResultCode.NOT_FOUND, "证件文件已不存在");
+        ObjectStore.ObjectContent content = objectStore.open(objectKeyOf(file));
+        String contentType = file.getContentType() == null ? content.contentType() : file.getContentType();
+        if (contentType == null || contentType.isBlank()) {
+            contentType = "application/octet-stream";
         }
-        String contentType = file.getContentType() == null ? "application/octet-stream" : file.getContentType();
         String originName = file.getOriginName() == null ? file.getStoredName() : file.getOriginName();
         log.info("受控读取证件 | fileId={} | requesterId={} | admin={}", file.getFileId(), requesterId, isAdmin);
-        return new CertContent(path, contentType, originName);
+        return new CertContent(content.stream(), contentType, content.length(), originName);
+    }
+
+    /**
+     * 从登记行还原对象键。
+     *
+     * <p>V3.8 起新行 {@code store_path} 直接就是对象键（{@code 202611/x.jpg}）；
+     * 历史行是磁盘相对路径（{@code ./uploads/202611/x.jpg} 或绝对路径）。
+     * 这里把两种形态都归一化成对象键，<b>历史证件不需要数据迁移</b>。</p>
+     */
+    static String objectKeyOf(SysFile file) {
+        String monthDir = UploadPathLayout.monthDirOf(file.getUrl());
+        String storedName = file.getStoredName();
+        if (monthDir != null && storedName != null) {
+            return UploadPathLayout.objectKey(monthDir, storedName);
+        }
+        // 兜底：URL 形状不合布局（极老的数据），退回 store_path 的最后两段
+        String storePath = file.getStorePath() == null ? "" : file.getStorePath().replace('\\', '/');
+        int slash = storePath.lastIndexOf('/');
+        int prev = slash <= 0 ? -1 : storePath.lastIndexOf('/', slash - 1);
+        return prev >= 0 ? storePath.substring(prev + 1) : storePath;
+    }
+
+    /** 按判型结果给出真实 MIME（不信任前端传来的 Content-Type） */
+    static String contentTypeOf(String ext) {
+        return switch (ext) {
+            case "jpg" -> "image/jpeg";
+            case "png" -> "image/png";
+            case "webp" -> "image/webp";
+            case "pdf" -> "application/pdf";
+            case "mp4" -> "video/mp4";
+            default -> "application/octet-stream";
+        };
+    }
+
+    private static String objectKeyOrNull(MultipartFile file) {
+        return file == null ? "null" : file.getOriginalFilename();
     }
 
     /**

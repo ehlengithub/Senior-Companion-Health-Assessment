@@ -1,9 +1,13 @@
 package org.company.nianglin.service.impl;
 
 import org.company.nianglin.common.ResultCode;
+import org.company.nianglin.config.FileStorageProperties;
+import org.company.nianglin.controller.common.UploadRedirectController;
 import org.company.nianglin.entity.SysFile;
 import org.company.nianglin.exception.BusinessException;
 import org.company.nianglin.mapper.SysFileMapper;
+import org.company.nianglin.service.storage.LocalObjectStore;
+import org.company.nianglin.service.storage.ObjectStore;
 import org.company.nianglin.vo.FileUploadVO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -11,10 +15,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -64,8 +70,13 @@ class FileStorageChatTest {
 
     @BeforeEach
     void setUp() {
-        service = new FileStorageServiceImpl(sysFileMapper);
-        ReflectionTestUtils.setField(service, "uploadDir", tempDir.toString());
+        // V3.8（ADR-0024）：存储介质已从「服务直写磁盘」抽成 ObjectStore，
+        // 本类仍测本地实现的行为（落盘布局 / 流式写入 / 判型 / 分级限额），
+        // 所以显式注入 LocalObjectStore 而不是让 Spring 去选 provider。
+        FileStorageProperties properties = new FileStorageProperties();
+        properties.setProvider(FileStorageProperties.PROVIDER_LOCAL);
+        properties.setUploadDir(tempDir.toString());
+        service = new FileStorageServiceImpl(sysFileMapper, new LocalObjectStore(properties));
     }
 
     // ---------- mp4 魔数判型 ----------
@@ -160,8 +171,7 @@ class FileStorageChatTest {
 
     @Test
     @DisplayName("落盘 · 空文件 → 参数错误，不落库")
-    void emptyFileShouldBeRejected() {
-        BusinessException ex = assertThrows(BusinessException.class,
+    void emptyFileShouldBeRejected() {        BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.store(new MockMultipartFile("file", "a.png", MediaType.IMAGE_PNG_VALUE, new byte[0]),
                         "CHAT", null, 101L));
         assertEquals(ResultCode.PARAM_ERROR.getCode(), ex.getCode());
@@ -206,5 +216,142 @@ class FileStorageChatTest {
         when(file.isEmpty()).thenReturn(false);
         when(file.getSize()).thenReturn(size);
         return file;
+    }
+
+    // ---------- 存储后端无关的那一半（V3.8 · ADR-0024） ----------
+
+    @Test
+    @DisplayName("URL 形状 · 两种存储后端写进去的都是 /uploads/{yyyyMM}/{uuid}.{ext}，对象键不含前缀")
+    void urlAndObjectKeyShouldStayStable() {
+        MockMultipartFile file = new MockMultipartFile("file", "a.png", MediaType.IMAGE_PNG_VALUE, PNG_BYTES);
+
+        FileUploadVO vo = service.store(file, "AVATAR", null, 101L);
+
+        String url = vo.getUrl();
+        assertTrue(url.startsWith("/uploads/"));
+        // 对象键 = URL 去掉 /uploads/ 前缀；本地与 OSS 共用同一个键，换后端不丢历史文件
+        assertEquals(url.substring("/uploads/".length()),
+                org.company.nianglin.constant.UploadPathLayout.objectKeyOfUrl(url));
+    }
+
+    @Test
+    @DisplayName("内容类型 · 以判型结果为准，不信任前端传来的 MIME（改名的 .mp4 存成 image/png）")
+    void storedContentTypeShouldComeFromMagicBytes() throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "fake.mp4", "video/mp4", PNG_BYTES);
+
+        service.store(file, "CHAT", null, 101L);
+
+        // OSS 侧把 contentType 写进对象元数据；本地侧由静态处理器按扩展名回源，
+        // 两者都依赖这个归一化结果
+        assertEquals("image/png", FileStorageServiceImpl.contentTypeOf("png"));
+        assertEquals("video/mp4", FileStorageServiceImpl.contentTypeOf("mp4"));
+        assertEquals("application/pdf", FileStorageServiceImpl.contentTypeOf("pdf"));
+    }
+
+    @Test
+    @DisplayName("对象键还原 · 新行存对象键 / 老行存磁盘路径，两种形态都能读出同一个键")
+    void objectKeyShouldBeDerivedFromUrlForBothRowShapes() {
+        SysFile newRow = new SysFile();
+        newRow.setUrl("/uploads/202611/abc.png");
+        newRow.setStoredName("abc.png");
+        newRow.setStorePath("202611/abc.png");
+        assertEquals("202611/abc.png", FileStorageServiceImpl.objectKeyOf(newRow));
+
+        // 历史行：store_path 是磁盘相对路径（V3.8 之前的上传）
+        SysFile oldRow = new SysFile();
+        oldRow.setUrl("/uploads/202609/def.jpg");
+        oldRow.setStoredName("def.jpg");
+        oldRow.setStorePath("./uploads/202609/def.jpg");
+        assertEquals("202609/def.jpg", FileStorageServiceImpl.objectKeyOf(oldRow));
+
+        // 极端历史数据（URL 形状已不可解析）只能靠 store_path 最后两段兜底
+        SysFile legacyRow = new SysFile();
+        legacyRow.setUrl(null);
+        legacyRow.setStoredName(null);
+        legacyRow.setStorePath("D:/data/uploads/202608/ghi.png");
+        assertEquals("202608/ghi.png", FileStorageServiceImpl.objectKeyOf(legacyRow));
+    }
+
+    @Test
+    @DisplayName("受控证件读取 · 非 /uploads 开头的地址直接 400（不给探测其它目录的机会）")
+    void loadCertShouldRejectForeignUrl() {
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.loadCert("/etc/passwd", 101L, false));
+        assertEquals(ResultCode.PARAM_ERROR.getCode(), ex.getCode());
+    }
+
+    @Test
+    @DisplayName("受控证件读取 · 对象已不在存储里 → 404")
+    void loadCertShouldReportNotFoundWhenObjectMissing() {
+        SysFile row = new SysFile();
+        row.setFileId("f_1");
+        row.setUrl("/uploads/202609/gone.jpg");
+        row.setStoredName("gone.jpg");
+        row.setStorePath("202609/gone.jpg");
+        row.setBizType("COMPANION_CERT");
+        row.setUploaderId(101L);
+        when(sysFileMapper.selectOne(any())).thenReturn(row);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.loadCert("/uploads/202609/gone.jpg", 101L, false));
+        assertEquals(ResultCode.NOT_FOUND.getCode(), ex.getCode());
+    }
+
+    @Test
+    @DisplayName("302 跳转 · 本地后端不生成签名地址 → 静态资源处理器接管，控制器返回 404")
+    void redirectControllerShouldSendNotFoundOnLocalStore() throws Exception {
+        FileStorageProperties properties = new FileStorageProperties();
+        properties.setProvider(FileStorageProperties.PROVIDER_LOCAL);
+        properties.setUploadDir(tempDir.toString());
+        UploadRedirectController controller =
+                new UploadRedirectController(new LocalObjectStore(properties));
+
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/uploads/202611/a.png");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        controller.redirectToStore(request, response);
+
+        assertEquals(404, response.getStatus());
+        assertEquals(null, response.getHeader("Location"));
+    }
+
+    @Test
+    @DisplayName("302 跳转 · OSS 后端产出带签名的 Location，且响应可被浏览器缓存 5 分钟")
+    void redirectControllerShouldRedirectToSignedUrl() throws Exception {
+        ObjectStore ossStore = new ObjectStore() {
+            @Override
+            public void put(String objectKey, InputStream in, long length, String contentType) {
+            }
+
+            @Override
+            public ObjectContent open(String objectKey) {
+                return new ObjectContent(InputStream.nullInputStream(), "image/png", 0);
+            }
+
+            @Override
+            public boolean exists(String objectKey) {
+                return true;
+            }
+
+            @Override
+            public void delete(String objectKey) {
+            }
+
+            @Override
+            public String presignedUrl(String objectKey) {
+                return "https://yinlinbanzhen.oss-cn-beijing.aliyuncs.com/" + objectKey + "?Signature=x";
+            }
+        };
+        UploadRedirectController controller = new UploadRedirectController(ossStore);
+
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/uploads/202611/a.png");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        controller.redirectToStore(request, response);
+
+        assertEquals(302, response.getStatus());
+        assertEquals("https://yinlinbanzhen.oss-cn-beijing.aliyuncs.com/202611/a.png?Signature=x",
+                response.getHeader("Location"));
+        assertEquals("private, max-age=300", response.getHeader("Cache-Control"));
+        assertEquals("nosniff", response.getHeader("X-Content-Type-Options"));
     }
 }

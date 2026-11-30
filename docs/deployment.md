@@ -91,7 +91,12 @@ python tools/e2e/l0_identity_gate.py  # 10 项服务身份闸门，必须 10/10
 | `DEFAULT_RESET_PASSWORD` | 管理员重置密码的初始值（首次登录强制改密） |
 | `REDIS_PASSWORD` | Redis 口令 |
 | `MYSQL_USERNAME` / `MYSQL_PASSWORD` | 数据库凭据 |
-| `UPLOAD_DIR` | 附件落盘目录；**务必指到独立数据盘**（部署目录重装会连文件清掉） |
+| `UPLOAD_DIR` | **仅 `file.provider=local` 时使用**：本地附件目录。生产默认走 OSS（ADR-0024），不需要它 |
+| `FILE_STORAGE_PROVIDER` | 附件存储后端：`oss`（默认）/ `local`。留空按 `oss` 处理 |
+| `OSS_ENDPOINT` | OSS 访问域名，默认 `https://oss-cn-beijing.aliyuncs.com`（签名链接必须用外网域名） |
+| `OSS_BUCKET` | 存储桶名，默认 `yinlinbanzhen` |
+| `OSS_ACCESS_KEY_ID` | OSS AccessKeyId（**建议 RAM 子账号 + 最小权限**，不要用主账号） |
+| `OSS_ACCESS_KEY_SECRET` | OSS AccessKeySecret |
 | `AI_SERVICE_URL` | 助手地址（默认 `http://127.0.0.1:8081`，可留空则后端兜底） |
 
 prod profile 行为（配置审阅结论，见 `docs/security/`）：
@@ -115,7 +120,9 @@ cd frontend && pnpm install --frozen-lockfile && pnpm build   # 产物 dist/
 export SPRING_PROFILES_ACTIVE=prod
 export JWT_SECRET=... ID_CARD_AES_KEY=... DEFAULT_RESET_PASSWORD=...
 export REDIS_PASSWORD=... MYSQL_USERNAME=... MYSQL_PASSWORD=...
-export UPLOAD_DIR=/data/nianglin/uploads
+# 附件存储（ADR-0024）：默认走 OSS，AK 用 RAM 子账号 + 该桶最小权限
+export OSS_ACCESS_KEY_ID=... OSS_ACCESS_KEY_SECRET=...
+export OSS_ENDPOINT=https://oss-cn-beijing.aliyuncs.com OSS_BUCKET=yinlinbanzhen
 java -jar target/nianglin-0.1.0-SNAPSHOT.jar
 
 # ④ 助手服务（可选，只监听 127.0.0.1）
@@ -129,6 +136,36 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8081
   > 未登录访问 `/` 由前端路由守卫整页跳到该静态页，nginx 无需为它加任何配置。
   > ⚠️ 本课程环境**未实跑** Linux + nginx 形态（验收报告 §11 如实标注为未验证项）。
 - 运行账号建议非 root；防火墙只放行 80 / 443，**8080/8081 不对公网开放**（助手尤其只能本机访问）。
+
+### 3.2.1 附件存储切到 OSS（ADR-0024）
+
+默认（不写 `FILE_STORAGE_PROVIDER`）就走阿里云 OSS。三件事必须做：
+
+1. **AK 权限最小化**：RAM 子账号只给该桶的
+   `oss:PutObject` / `oss:GetObject` / `oss:DeleteObject` / `oss:GetObjectAcl` / `oss:PutObjectAcl`，
+   **不要用主账号 AK**。密钥只经环境变量注入，`application.yml` 里只有 `${OSS_*:}` 占位。
+2. **把 Bucket 改回私有**（控制台「公共读」是历史状态）：代码对每个对象写 `private`，
+   但桶级公共读会把「对象 ACL 写错就泄露」的风险留着。
+3. **历史文件一次性搬迁**（可选，只影响旧数据）：
+
+   ```bash
+   # 每个文件的上传目标 = sys_file.url 去掉 /uploads/ 前缀
+   ossutil cp -r ./uploads/ oss://yinlinbanzhen/ --update
+   ```
+
+   `sys_file` 行**不用改**：读取时优先用 `url` + `stored_name` 还原对象键
+   （`FileStorageServiceImpl#objectKeyOf`），`store_path` 只作兜底。
+
+验证（两分钟）：
+
+```bash
+curl -sI "http://<host>/uploads/202611/xxx.png" | head -5   # 期望 302 + Location 含 Signature
+curl -s  "https://<bucket>.oss-cn-beijing.aliyuncs.com/202611/xxx.png"   # 期望 403（对象为 private）
+```
+
+> 本地开发 / 单测 / CI 不需要 AK：`pom.xml` 的 surefire 已固定 `nianglin.file.provider=local`；
+> 本机想用本地磁盘起服务时设 `FILE_STORAGE_PROVIDER=local` 即可。
+> 切到 local 后 `/uploads/**` 由 Spring 静态资源处理器直出（不再 302）。
 
 ### 3.3 运营参数优先级（部署后调参必读）
 

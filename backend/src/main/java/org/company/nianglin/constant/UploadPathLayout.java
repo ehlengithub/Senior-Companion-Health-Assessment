@@ -10,7 +10,9 @@ import java.util.regex.Pattern;
  * <h3>为什么要有这一层</h3>
  *
  * <p>上传一律写进 {@code ./uploads/{yyyyMM}/{uuid}.{ext}}，对外 URL 是
- * {@code /uploads/{yyyyMM}/{uuid}.{ext}}（AGENTS.md §4.5）。</p>
+ * {@code /uploads/{yyyyMM}/{uuid}.{ext}}（AGENTS.md §4.5）。V3.8 起字节的实际落点
+ * 可以是本地磁盘或阿里云 OSS（ADR-0024），但<b>对象键与对外 URL 的形状完全不变</b> ——
+ * 「换存储后端不改前端、不改历史数据」这件事就靠这一层保证。</p>
  *
  * <p>这个布局有<b>两个</b>消费方：</p>
  * <ul>
@@ -51,6 +53,20 @@ public final class UploadPathLayout {
     }
 
     /**
+     * 拼对象键（{@code 202610/xxx.png}）—— 存储介质无关的那一半。
+     *
+     * <p>本地实现的「对象键」就是磁盘上的相对路径，OSS 实现就是 object key；
+     * 两者刻意保持一致，切换 provider 时历史行仍能读。</p>
+     *
+     * @param monthDir   月份目录名
+     * @param storedName 存储文件名
+     * @return 形如 {@code 202610/xxx.png} 的对象键
+     */
+    public static String objectKey(String monthDir, String storedName) {
+        return monthDir + "/" + storedName;
+    }
+
+    /**
      * 拼对外 URL。
      *
      * @param monthDir   月份目录名
@@ -59,6 +75,41 @@ public final class UploadPathLayout {
      */
     public static String url(String monthDir, String storedName) {
         return URL_PREFIX + monthDir + "/" + storedName;
+    }
+
+    /**
+     * 从对外 URL 里取出月份目录名。
+     *
+     * @param url 形如 {@code /uploads/202610/xxx.png} 的 URL
+     * @return 六位月份目录名；不符合布局时返回 {@code null}
+     */
+    public static String monthDirOf(String url) {
+        if (url == null || !url.startsWith(URL_PREFIX)) {
+            return null;
+        }
+        String rest = url.substring(URL_PREFIX.length());
+        int slash = rest.indexOf('/');
+        if (slash <= 0) {
+            return null;
+        }
+        String monthDir = rest.substring(0, slash);
+        return MONTH_DIR_PATTERN.matcher(monthDir + "/").find() ? monthDir : null;
+    }
+
+    /**
+     * 从对外 URL 里取出对象键（{@code 202610/xxx.png}）。
+     *
+     * <p>{@code /uploads/**} 的 302 跳转与受控证件读取都靠它：
+     * 两种存储后端读同一个键，所以「换后端」不影响任何一条读取路径。</p>
+     *
+     * @param url 形如 {@code /uploads/202610/xxx.png} 的 URL
+     * @return 对象键；不符合落盘布局时返回 {@code null}
+     */
+    public static String objectKeyOfUrl(String url) {
+        if (!isUploadPath(url)) {
+            return null;
+        }
+        return url.substring(URL_PREFIX.length());
     }
 
     /**

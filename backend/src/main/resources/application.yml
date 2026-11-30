@@ -244,11 +244,35 @@ nianglin:
     # 评价提交后多少日内可发起 REVIEW_APPEAL 申诉；超时由 Service 层返回 409。
     # 改这里需要同步更新 docs/spec/E4-review-credibility.md §4.7 的注释。
     appeal-deadline-days: 15
-  # 附件存储（打卡照片 / 投诉证据 / 资质证件 / 头像）
+  # 附件存储（打卡照片 / 投诉证据 / 资质证件 / 头像 / 聊天媒体 / 反馈截图）
+  #
+  # V3.8（ADR-0024）：字节可落在本地磁盘或阿里云 OSS，但对外 URL 形状不变，
+  # 始终是 /uploads/{yyyyMM}/{uuid}.{ext}（UploadPathLayout 是唯一真源）。
+  #
+  # ⚠️ provider 默认 oss 是刻意的 fail-fast：生产漏配 AK/SK 就起不来，
+  #    而不是安静地落到容器本地磁盘（重建即丢）。
+  #    单测 / CI 由 pom.xml 的 surefire 显式钉回 local（那一段有完整理由）。
+  #    OSS 模式下对象一律 private，/uploads/** 由 UploadRedirectController
+  #    302 到短期签名地址（有效期见 signed-url-ttl-seconds）。
   file:
-    # 落盘根目录；对外通过 /uploads/** 暴露，映射见 WebMvcConfig#addResourceHandlers
-    # ⚠️ 生产环境务必指到独立数据盘，不要放在应用部署目录里（重新部署会连文件一起清掉）
+    provider: ${FILE_STORAGE_PROVIDER:oss}
+    # 本地存储根目录（仅 provider=local 生效）；对外由 WebMvcConfig 映射到 /uploads/**
+    # ⚠️ 生产若真要用本地磁盘，务必指到独立数据盘，不要放在应用部署目录里
     upload-dir: ${UPLOAD_DIR:./uploads}
+    oss:
+      # 访问域名（含协议）。部署在同地域 ECS 上可换内网域名省流量，
+      # 但签名链接必须用外网域名 —— 内网域名浏览器打不开。
+      endpoint: ${OSS_ENDPOINT:https://oss-cn-beijing.aliyuncs.com}
+      bucket: ${OSS_BUCKET:yinlinbanzhen}
+      # 凭据只允许来自环境变量，共享配置里不留任何真实密钥
+      access-key-id: ${OSS_ACCESS_KEY_ID:}
+      access-key-secret: ${OSS_ACCESS_KEY_SECRET:}
+      # 签名链接有效期（秒）：同时是「一张泄露出去的图片链接能用多久」的上限
+      signed-url-ttl-seconds: 600
+      connection-timeout-ms: 3000
+      # 50MB 聊天视频留足余量
+      socket-timeout-ms: 60000
+      max-connections: 64
   # 用药管理（M6）
   medication:
     # 定时任务总开关。关掉后两个 @Scheduled 方法都不会被注册，

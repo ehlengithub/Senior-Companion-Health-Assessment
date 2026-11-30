@@ -17,6 +17,9 @@ import request from '@/utils/request'
  *    把产品截图标成「投诉证据」会让后续的清理 / 受控读取判断误判。
  *  - 允许角色：FAMILY / COMPANION / ADMIN；ELDER 会被服务端 403 拦截（message 含「只读」）。
  *  - 返回 { fileId, url, size }，其中 url 形如 /uploads/202609/xxx.jpg（站内相对路径）。
+ *    该相对路径在服务端可被解析为本地磁盘 / 阿里云 OSS 两种存储（ADR-0024）：
+ *    OSS 模式下后端 302 到短期签名地址，前端仍然按同一路径渲染 <img>，**无需任何改动**。
+ *    但注意签名地址会过期 —— 不要把该相对路径当作永久直链写进任何对外物料。
  *
  * 与 uploadExecutionPhoto（@/api/execution）保持完全一致的 multipart 构造方式：
  * 自己 new FormData 并 append 'file' 与 'bizType'，请求头显式声明

@@ -106,20 +106,43 @@ curl -X POST http://127.0.0.1:8080/api/file/upload \
 |---|---|---|
 | `400` | 200 | 未选择文件（`file` 为空）；`bizType` 不在白名单（响应会列出允许取值）；文件类型不允许（仅支持 jpg / png / webp / pdf；**`bizType=FEEDBACK` 额外只收 jpg / png / webp**；mp4 仅限 `bizType=CHAT`）；文件读取失败 |
 | `400` | 200 | 文件超过 **10 MB** 单文件上限（`MaxUploadSizeExceededException` 经 `GlobalExceptionHandler` 翻译） |
-| `500` | 200 | 文件落盘失败（`SYSTEM_ERROR`） |
+| `500` | 200 | 写入对象存储失败（`SYSTEM_ERROR`）。OSS 模式下包括「凭证失效 / 网络不可达 / SDK 报错」——错误码与 RequestId 只进日志，不回前端 |
 | `403` | 403 | ELDER 调用（只读拦截器）；或未登录 / token 失效 |
 | `400` | 200 | `multipart/form-data` 缺 `file` 部分（`MissingServletRequestPartException`）。⚠️ 该异常在**参数解析阶段**抛出，**早于 `@PreAuthorize`**，所以用「不带文件的上传请求」去断言 403 会得到 200 而误判 |
 
 ### 实现要点
 
-- 上限与允许类型写在配置与全局约定里（`spring.servlet.multipart.max-file-size: 10MB`、
-  `max-request-size: 20MB`），**不要在 Service 里重复写死阈值**。
-- 落盘流程：**校验文件头 → UUID 重命名 → 落盘 → 落 `sys_file` 表**。
+- 上限与允许类型写在配置与全局约定里（`spring.servlet.multipart.max-file-size`、
+  `max-request-size`），**不要在 Service 里重复写死阈值**。
+- 写入流程：**校验文件头 → UUID 重命名 → 写入对象存储 → 落 `sys_file` 表**。
   识别 WebP 需要看到第 12 字节（`MIN_HEADER_BYTES = 12`）。
-- 存储目录由 `nianglin.file.upload-dir` 控制（默认 `./uploads`），
-  按 `{yyyyMM}` 分目录，避免单目录文件数膨胀。
+- 存储后端由 `nianglin.file.provider` 控制（`oss` 默认 / `local`），按 `{yyyyMM}` 分段，
+  避免单目录 / 单前缀文件数膨胀。另两个实现类在 `service/storage/`：
+  `OssObjectStore`、`LocalObjectStore`。
 - 上传成功后 `log.info` 只打 `bizType` / `uploaderId` / `fileId`，**不打原始文件名**
   （原名可能含真实姓名等个人信息）。
+
+#### 存储后端（ADR-0024）
+
+| provider | 字节去哪 | `/uploads/**` 怎么读 | 适用范围 |
+|---|---|---|---|
+| `oss`（默认） | 阿里云 OSS，**对象 ACL = private** | 后端 302 → 短期签名地址（`signed-url-ttl-seconds`，默认 600s） | 生产 / 本机联调 |
+| `local` | `nianglin.file.upload-dir`（默认 `./uploads`） | `WebMvcConfig` 静态映射直出 | 单测 / CI / 无 AK 的开发机 |
+
+**3 条必须记住的约定：**
+
+1. **对外 URL 不变**：两种后端都返回 `/uploads/{yyyyMM}/{uuid}.{ext}`（`UploadPathLayout` 唯一真源）。
+   对象键 = URL 去掉 `/uploads/` 前缀。所以切后端不改前端、不改历史数据、不改 E2E。
+2. **对象一律 private**，包括头像 / 打卡照片 / 聊天媒体（它们同样含姓名、住址、身体状态）。
+   Bucket 在控制台是「公共读」也不能依赖 —— 代码里每个对象写入后显式 `setObjectAcl(..., Private)`。
+3. **签名地址会过期**。需要长期可访问的引用（导出物料、对外分享）必须走业务接口重新取 URL，
+   不要把 `/uploads/...` 当作永久直链写进任何对外的产物。
+
+**切到 OSS 前要做的三件事**（详见 `docs/deployment.md` §3.3）：
+
+- 注入 `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET`（缺失即启动失败，不静默回落本地磁盘）；
+- AK 用 RAM 子账号 + 最小权限（该 Bucket 的 PutObject / GetObject / DeleteObject / *Acl），不要用主账号；
+- 把历史文件一次性搬到桶里（`sys_file` 行不用改：读取时优先用 URL + `stored_name` 还原对象键）。
 
 ---
 
@@ -165,7 +188,10 @@ curl -X POST http://127.0.0.1:8080/api/file/upload \
 
 ## 三、验收标准
 
-- [ ] 用 `COMPANION_CERT` 上传一张 jpg → 返回 `fileId` / `url` / `size`，磁盘与 `sys_file` 均有记录
+- [ ] 用 `COMPANION_CERT` 上传一张 jpg → 返回 `fileId` / `url` / `size`，对象存储（OSS 或本地磁盘）与 `sys_file` 均有记录
+- [ ] OSS 模式下浏览器直开 `/uploads/202611/xxx.png` → `302` 到 `aliyuncs.com` 带 `Signature` 的地址，图片正常显示
+- [ ] OSS 模式下把签名参数去掉直打源站 → `403`（证对象确为 private）
+- [ ] `nianglin.file.provider=oss` 但未注入 AK/SK → **启动失败**（不静默降级为本地磁盘）
 - [ ] `bizType` 传 `CHECKIN` 或 `CHECKOUT` 等白名单外取值 → `400`，且响应列出允许取值
 - [ ] 把 `.txt` 改名为 `.jpg` 后上传 → `400`（magic bytes 判定失败）
 - [ ] 上传 11 MB 文件 → `400`「文件超过 10 MB 上限」
@@ -182,5 +208,6 @@ curl -X POST http://127.0.0.1:8080/api/file/upload \
 | 版本 | 日期 | 变更内容 |
 |---|---|---|
 | v0.1.0 | 2026-09-17 | 首版：补录已实现但此前未进 `docs/api/` 的通用上传端点（端点、`bizType` 白名单、错误场景、验收标准） |
+| v0.2.0 | 2026-11-30 | 存储改可切换（ADR-0024）：新增 `nianglin.file.provider=oss|local`，OSS 模式对象一律 private、`/uploads/**` 302 到短期签名地址；对外 URL 形状不变，验收标准新增 4 条 |
 | v0.2.0 | 2026-10-18 | 新增 `GET /api/file/cert` 受控证件读取端点（§2）；补「证件类原始 URL 禁止直连」与「失败关闭」安全边界 |
 | v0.3.0 | 2026-11-20 | `bizType` 白名单新增 `FEEDBACK`（产品反馈截图，V6；与 `COMPLAINT` 同档的 ≤10MB 上限，类型收窄为 jpg/png/webp、可 `<img>` 直连），见 [15-product-feedback.md](./15-product-feedback.md)。**不复用 `COMPLAINT`**：`sys_file.biz_type` 是文件用途的唯一记录，标错会让后续的清理 / 受控读取判断误判 |

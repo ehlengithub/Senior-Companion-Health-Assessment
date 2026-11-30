@@ -23,6 +23,15 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
         <mybatis-plus.version>3.5.7</mybatis-plus.version>
+        <!--
+            阿里云 OSS SDK（ADR-0024 已批准的唯一新增依赖）。
+            ⚠️ 它内部用的是 javax.xml.bind（JAXB 2.x），JDK 11+ 已从 JDK 移除，
+            因此必须把 jaxb-api + jaxb-runtime 一并显式声明，否则运行期
+            解析 OSS 的 XML 响应时报 javax/xml/bind/JAXBException。
+        -->
+        <aliyun-oss.version>3.17.4</aliyun-oss.version>
+        <jaxb-api.version>2.3.1</jaxb-api.version>
+        <jaxb-runtime.version>2.3.9</jaxb-runtime.version>
         <knife4j.version>4.5.0</knife4j.version>
         <jjwt.version>0.12.6</jjwt.version>
         <easyexcel.version>3.3.4</easyexcel.version>
@@ -117,6 +126,24 @@
             <groupId>com.alibaba</groupId>
             <artifactId>easyexcel</artifactId>
             <version>${easyexcel.version}</version>
+        </dependency>
+
+        <!-- ==================== 对象存储：阿里云 OSS（ADR-0024） ==================== -->
+        <dependency>
+            <groupId>com.aliyun.oss</groupId>
+            <artifactId>aliyun-sdk-oss</artifactId>
+            <version>${aliyun-oss.version}</version>
+        </dependency>
+        <!-- Java 9+ 必须补 JAXB（OSS SDK 用 javax.xml.bind 解析 XML 响应） -->
+        <dependency>
+            <groupId>javax.xml.bind</groupId>
+            <artifactId>jaxb-api</artifactId>
+            <version>${jaxb-api.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.glassfish.jaxb</groupId>
+            <artifactId>jaxb-runtime</artifactId>
+            <version>${jaxb-runtime.version}</version>
         </dependency>
 
         <!-- ==================== 工具类 ==================== -->
@@ -239,6 +266,16 @@
                 <configuration>
                     <systemPropertyVariables>
                         <spring.profiles.active>dev</spring.profiles.active>
+                        <!--
+                            测试固定走本地磁盘存储（ADR-0024 D2）。
+
+                            为什么必须钉死：application.yml 的默认 provider=oss，是刻意的
+                            fail-fast（生产漏配凭证就起不来，不是静默降级）。但单测 / CI 机器
+                            没有 OSS 凭证，也不应该真的往云上传文件 —— 那样既有费用、又不幂等，
+                            还会让「测试通过」依赖网络。所以测试 JVM 显式覆盖回 local，
+                            与「dev profile 给开发密钥兜底」同一套思路。
+                        -->
+                        <nianglin.file.provider>local</nianglin.file.provider>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

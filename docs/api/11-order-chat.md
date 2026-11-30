@@ -37,7 +37,7 @@
 | `msgTypeLabel` | String | 中文：文字 / 图片 / 视频 |
 | `content` | String | TEXT 正文（≤ 1000 字）；媒体消息可为空（说明文字） |
 | `fileId` | String | 媒体消息必填，关联 `sys_file.file_id` |
-| `fileUrl` | String | 媒体 URL（`/uploads/...`，静态直链） |
+| `fileUrl` | String | 媒体 URL（`/uploads/...`；OSS 模式下该地址由后端 302 到短期签名直链，ADR-0024） |
 | `fileSize` | Long | 媒体字节数 |
 | `createTime` | String | 发送时间 `yyyy-MM-dd HH:mm:ss` |
 

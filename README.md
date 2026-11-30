@@ -80,6 +80,7 @@ Senior Companion Health Assessment/
 | 安全 | Spring Security + JWT |
 | 接口文档 | Knife4j（OpenAPI 3）→ `http://localhost:8080/doc.html` |
 | 报表导出 | EasyExcel |
+| 对象存储 | 阿里云 OSS（附件默认后端，`aliyun-sdk-oss`；ADR-0024，可切回本地磁盘 `FILE_STORAGE_PROVIDER=local`） |
 | 构建 | Maven / Vite |
 | 端到端测试 | Playwright（`@playwright/test`，套件在 `frontend/e2e/`，见 `docs/agents/FRONTEND_CONTRACT.md` §13） |
 | AI 助手服务 | Python 3.12 + FastAPI + LangChain（独立进程，8081） |

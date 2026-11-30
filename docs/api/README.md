@@ -595,10 +595,13 @@ M4 继续追加**订单状态机与相关方边界**：
 | 单请求上限 | 52 MB |
 | 允许类型 | `image/jpeg`、`image/png`、`image/webp`、`application/pdf`；**`bizType=CHAT` 另允许 `video/mp4`** |
 | 返回 | `{ "fileId": "...", "url": "/uploads/xxx.jpg", "size": 102400 }` |
-| 存储 | 一期落本地磁盘 `./uploads/{yyyyMM}/{uuid}.{ext}`，路径写入数据库；二期可替换为对象存储 |
+| 存储 | V3.8 起可切换（ADR-0024）：`oss`（默认，阿里云 OSS，对象一律 private）或 `local`（本地磁盘 `./uploads/{yyyyMM}/{uuid}.{ext}`）。**两种后端的对外 URL 形状完全一致**，历史数据无需迁移 |
 
 ⚠️ 上传接口必须校验文件类型与大小，禁止信任前端传来的 `Content-Type`，需读取文件头（magic bytes）二次确认。
 ⚠️ `bizType=CHAT` 仅 FAMILY / COMPANION 可用（聊天媒体消息专用，50MB）；ADMIN 调用返回 403（仲裁只读不因通用端点破防）。
+⚠️ **OSS 模式下 `/uploads/**` 不再直接返回字节**：后端 302 到短期签名地址（`signed-url-ttl-seconds`，默认 600 秒）。
+  前端与业务代码无感（仍拿 `/uploads/...` 渲染），但**不能把该 URL 当作永久直链**（写进对外物料 / 分享出去会过期）。
+  需长期可访问的请走受控端点或业务接口重新获取。
 
 ---
 
