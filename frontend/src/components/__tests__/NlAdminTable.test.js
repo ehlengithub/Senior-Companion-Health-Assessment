@@ -52,7 +52,8 @@ const stubs = {
   ElTable: { template: '<div class="el-table-stub"><slot /></div>' },
   ElTableColumn: {
     props: ['label', 'prop', 'width', 'minWidth', 'fixed', 'align'],
-    template: '<div class="el-table-column-stub" :data-label="label"></div>'
+    template:
+      '<div class="el-table-column-stub" :data-label="label" :data-fixed="fixed || undefined"></div>'
   },
   ElButton: {
     props: ['size', 'type'],
@@ -263,8 +264,7 @@ describe('NlAdminTable · 空态', () => {
     expect(wrapper.find('.nl-admin-table__desktop').exists()).toBe(true)
   })
 
-  it('mobile 空数据走移动空态（NlEmpty）', () => {
-    setResponsive('md')
+  it('mobile 空数据走移动空态（NlEmpty）', () => {    setResponsive('md')
     const wrapper = mount(NlAdminTable, {
       props: { data: [], columns: sampleColumns, mobileFields: ['orderNo'] },
       global: { stubs }
@@ -287,5 +287,74 @@ describe('NlAdminTable · 空态', () => {
     expect(wrapper.find('.nl-empty-stub').attributes('title')).toBe(undefined)
     // 我们的 stub 只渲染 title 文本,所以直接断言
     expect(wrapper.text()).toContain('当前筛选条件下没有订单')
+  })
+})
+
+describe('NlAdminTable · 操作列 fixed 与长文本 clamp（2026-11-30 投诉管理页修复）', () => {
+  beforeEach(() => {
+    useResponsiveMock.mockReset()
+  })
+
+  it('desktop 形态操作列 fixed="right"（列宽超出容器时按钮仍可达）', () => {
+    setResponsive('lg')
+    const wrapper = mount(NlAdminTable, {
+      props: {
+        data: sampleData,
+        columns: sampleColumns,
+        mobileFields: ['orderNo']
+      },
+      slots: { actions: '<button class="action-stub">查看</button>' },
+      global: { stubs }
+    })
+    const columns = wrapper.findAll('.el-table-column-stub')
+    const actionCol = columns.at(-1)
+    expect(actionCol.attributes('data-label')).toBe('操作')
+    expect(actionCol.attributes('data-fixed')).toBe('right')
+    // 普通列不 fixed
+    expect(columns[0].attributes('data-fixed')).toBeUndefined()
+  })
+
+  it('clamp 列在 mobile 卡片限行渲染并带 title 全文', () => {
+    setResponsive('md')
+    const longText = '很长的投诉理由'.repeat(100)
+    const wrapper = mount(NlAdminTable, {
+      props: {
+        data: [{ id: 1, content: longText }],
+        columns: [{ key: 'content', label: '详情', minWidth: 220, clamp: 3 }],
+        mobileFields: ['content']
+      },
+      global: { stubs }
+    })
+    const clamp = wrapper.find('.nl-admin-table__clamp')
+    expect(clamp.exists()).toBe(true)
+    expect(clamp.attributes('title')).toBe(longText)
+    expect(clamp.attributes('style')).toContain('-webkit-line-clamp: 3')
+  })
+
+  it('无 clamp 的列保持原渲染（不包 clamp 元素）', () => {
+    setResponsive('md')
+    const wrapper = mount(NlAdminTable, {
+      props: {
+        data: [{ id: 1, orderNo: 'O1' }],
+        columns: [{ key: 'orderNo', label: '订单号', width: 180 }],
+        mobileFields: ['orderNo']
+      },
+      global: { stubs }
+    })
+    expect(wrapper.find('.nl-admin-table__clamp').exists()).toBe(false)
+    expect(wrapper.text()).toContain('O1')
+  })
+
+  it('clamp 列值为 null 时 title 落空串而不是 "undefined"', () => {
+    setResponsive('md')
+    const wrapper = mount(NlAdminTable, {
+      props: {
+        data: [{ id: 1, content: null }],
+        columns: [{ key: 'content', label: '详情', minWidth: 220, clamp: 3 }],
+        mobileFields: ['content']
+      },
+      global: { stubs }
+    })
+    expect(wrapper.find('.nl-admin-table__clamp').attributes('title')).toBe('')
   })
 })

@@ -190,6 +190,33 @@ DevTools 里量按钮盒子确实是 32px，但**扩出来的那圈实际点不�
 > 落地参考：`frontend/src/components/NlAdminTable.vue`（窄屏 44px）、
 > `docs/reports/UI快速走查与修复记录-2026-11-23.md` §7.2（决策与理由）。
 
+### 2.4 后台表格横向溢出的三件套（fixed 操作列 / 滚动条常显 / 长文本 clamp）
+
+**症状**：管理员在 1440×900（设计基准）打开投诉管理，「查看沟通记录」按钮被裁得只剩一条缝，
+拖不动、找不到滚动条；超长投诉理由把行高顶到几百 px，一屏只装两三行。
+
+**根因**（2026-11-30 实测，`NlAdminTable` 桌面形态）：
+1. 各后台页列宽总和 940~1250px，而 1440 下表格容器只有 ~1124px —— 溢出是常态不是意外；
+   普通操作列会被整体推出可视区，fixed 前「看得见、够不着」；
+2. EP 横向滚动条是 `el-scrollbar` 的悬停式 Bar：不悬停时 inline `display:none`，
+   且条贴在表格底部 —— 高表格下整条在视口外，用户没有任何可发现的横滚入口
+   （「无法左右滑动」的真实含义）；
+3. 溢出时 `minWidth` 列被钉在最小宽度，无上限长文本绕成细长条，行高爆炸。
+
+**判据**（三者都在 `NlAdminTable` 一处统一，新页不要再自己解决）：
+- 操作列一律 `fixed="right"`，任何 ≥1280 宽度按钮都可达；
+- 横向滚动条常显走 **EP 官方信号**：`.el-table--scrollable-x` 是模板直接绑
+  `layout.scrollX.value` 的响应式类，用它选择器 + `display/opacity !important`
+  压过 Bar 的 inline `display:none`。**不要**自研 ResizeObserver 探测 scrollWidth ——
+  EP 的 fit↔横滚两段式布局会晚于 RO 落地，实测 1440 首载反复漏检（已回退一次）；
+- 无上限长文本列（投诉理由 / 反馈内容 / 评价内容 / 日志备注）在列定义加 `clamp: N`
+  （N 行封顶 + 原生 `title` 悬浮看全文），两个 text 按钮并排时传 `action-width: 170`
+  （默认 140 装不下「处理 + 查看沟通记录」，按钮会换行）。
+
+> 落地参考：`frontend/src/components/NlAdminTable.vue`（clamp 选项与 scrollable-x 样式）、
+> `frontend/src/views/admin/complaint.vue`（首个调用方）、
+> `frontend/src/components/__tests__/NlAdminTable.test.js`（fixed 传递与 clamp 渲染断言）。
+
 ---
 
 ## 3 · 表单填写与出错提示

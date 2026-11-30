@@ -12,20 +12,26 @@
  *
  * - data        : Array<Row>           表格数据
  * - columns     : Array<Column>        列定义,desktop 与 mobile 共用
- *     { key, label, width?, minWidth?, align?, formatter? }
+ *     { key, label, width?, minWidth?, align?, formatter?, clamp? }
+ *     clamp   : number  可选。默认渲染的单元格文本限 N 行,超出省略（原生 title 悬浮看全文）。
+ *                 适用「投诉理由 / 反馈内容」这类无上限长文本 —— 不钳制时一行 600 字的投诉
+ *                 会把行高顶到几百 px,溢出时 minWidth 列还会被钉在最小宽度变成细长条
+ *                 （2026-11-30 投诉管理页实测）。自定义 cell-<key> 插槽不消费该选项。
  * - mobileFields: Array<string=key>    移动卡片要展示的字段（key 顺序即卡片顺序）
  * - rowKey      : string               行唯一键字段名,默认 'id'
  * - emptyText   : string               空态文案
  * - fill         : boolean              是否纵向铺满父容器（el-table height="100%"，
  *                                       表头固定、表体内部滚动；父容器需有确定高度）
  * - actionWidth : number|string         操作列宽度，默认 140
+ *                                       （两个 text 按钮如「处理 + 查看沟通记录」自然宽约
+ *                                       164px,会换行 —— 调用方按按钮组合传 170）
  *
  * ## Slots
  *
  * - cell-<key>  : 自定义单元格渲染(例:status chip)
  *                 桌面列 / 移动卡片共用,减少重复声明
  * - actions     : 操作按钮组
- *                 桌面放最右列、移动放卡片底部
+ *                 桌面放最右列（fixed="right",见下方样式区说明）、移动放卡片底部
  */
 import { computed } from 'vue'
 import { useResponsive } from '@/composables/useResponsive'
@@ -56,6 +62,11 @@ function formatCell(col, row) {
   if (typeof col.formatter === 'function') return col.formatter(row[col.key], row)
   return row[col.key]
 }
+
+/** clamp 单元格的悬浮全文（formatter 后的文本；null/undefined 落空串避免 title="undefined"） */
+function clampTitle(col, row) {
+  return String(formatCell(col, row) ?? '')
+}
 </script>
 
 <template>
@@ -74,12 +85,27 @@ function formatCell(col, row) {
         >
           <template #default="{ row }">
             <slot :name="`cell-${col.key}`" :row="row" :col="col">
-              {{ formatCell(col, row) }}
+              <!-- clamp:长文本列（投诉理由 / 反馈内容）限 N 行,title 悬浮看全文 -->
+              <span
+                v-if="col.clamp"
+                class="nl-admin-table__clamp"
+                :style="{ '-webkit-line-clamp': col.clamp }"
+                :title="clampTitle(col, row)"
+              >{{ formatCell(col, row) }}</span>
+              <template v-else>{{ formatCell(col, row) }}</template>
             </slot>
           </template>
         </el-table-column>
-        <!-- 操作列 -->
-        <el-table-column v-if="$slots.actions" label="操作" :width="actionWidth" align="right">
+        <!-- 操作列：fixed="right" —— 列宽总和超过容器时（列宽 940~1250 vs
+             1440×900 基准下容器仅 ~1124）,不 fixed 的操作列会被整体推出可视区,
+             「查看沟通记录」只剩一条缝且无法滚动到；fixed 后任何 ≥1280 宽度都可达 -->
+        <el-table-column
+          v-if="$slots.actions"
+          label="操作"
+          :width="actionWidth"
+          align="right"
+          fixed="right"
+        >
           <template #default="{ row }">
             <slot name="actions" :row="row" />
           </template>
@@ -106,7 +132,13 @@ function formatCell(col, row) {
             <span class="nl-admin-table__card-label">{{ col.label }}</span>
             <span class="nl-admin-table__card-value">
               <slot :name="`cell-${col.key}`" :row="row" :col="col">
-                {{ formatCell(col, row) }}
+                <span
+                  v-if="col.clamp"
+                  class="nl-admin-table__clamp"
+                  :style="{ '-webkit-line-clamp': col.clamp }"
+                  :title="clampTitle(col, row)"
+                >{{ formatCell(col, row) }}</span>
+                <template v-else>{{ formatCell(col, row) }}</template>
               </slot>
             </span>
           </div>
@@ -190,6 +222,37 @@ function formatCell(col, row) {
 
   &__empty {
     list-style: none;
+  }
+
+  /* clamp 单元格：N 行封顶（行数由内联 -webkit-line-clamp 控制）,
+     配合原生 title 悬浮看全文;超长英文串也要能折行 */
+  &__clamp {
+    display: -webkit-box;
+    overflow: hidden;
+    word-break: break-word;
+    -webkit-box-orient: vertical;
+  }
+
+  /*
+   * 横向溢出时让 EP 的横向滚动条常显（2026-11-30 投诉管理页实测）。
+   *
+   * 背景：列宽总和（各页 940~1250px）大于容器宽（1440×900 基准下仅 ~1124）时,
+   * el-table 进入横向滚动模式,而 EP 的 Bar 组件 v-show 控制（不悬停时 inline
+   * display:none）+ 条贴表格底部 —— 高表格下整条在视口外,用户没有任何可发现的
+   * 横滚入口,表现为「操作按钮被裁掉且无法左右滑动」。
+   *
+   * 信号选择：挂载/布局后 EP 会在 .el-table 根上响应式维护
+   * `el-table--scrollable-x`（table.vue 模板直接绑 layout.scrollX.value）,
+   * 是「横向可滚」的官方真源 —— 比自研 ResizeObserver 时序探测可靠
+   * （后者在 1440 首载/侧栏状态漂移下反复漏检,已回退）。
+   * inline 的 display:none 只能靠 !important 压过;只在可滚时生效,
+   * 不溢出的表格不会多出一条灰杠。
+   */
+  :deep(.el-table--scrollable-x) {
+    .el-scrollbar__bar.is-horizontal {
+      display: block !important;
+      opacity: 1 !important;
+    }
   }
 }
 </style>

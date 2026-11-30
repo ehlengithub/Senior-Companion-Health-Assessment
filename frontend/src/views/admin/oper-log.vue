@@ -63,7 +63,7 @@ const columns = [
   { key: 'operatorName',  label: '操作人',   width: 100 },
   { key: 'operTypeLabel', label: '动作',     width: 140 },
   { key: 'targetDesc',    label: '对象',     width: 200 },
-  { key: 'remark',        label: '详情',     minWidth: 280 }
+  { key: 'remark',        label: '详情',     minWidth: 280, clamp: 2 }
 ]
 const mobileFields = ['operTime', 'operatorName', 'operTypeLabel', 'targetDesc']
 

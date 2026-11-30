@@ -179,6 +179,7 @@ onMounted(loadList)
       :data="list"
       :columns="columns"
       :mobile-fields="mobileFields"
+      :action-width="170"
       empty-text="暂无订单"
     >
       <template #cell-status="{ row }">

@@ -173,7 +173,7 @@ const columns = [
   { key: 'id', label: '编号', width: 90 },
   { key: 'typeLabel', label: '分类', width: 110 },
   { key: 'submitterName', label: '提交人', width: 100 },
-  { key: 'content', label: '反馈内容', minWidth: 280 },
+  { key: 'content', label: '反馈内容', minWidth: 280, clamp: 3 },
   { key: 'status', label: '状态', width: 100 },
   { key: 'createTime', label: '提交时间', width: 160, formatter: (v) => formatDateTime(v) }
 ]

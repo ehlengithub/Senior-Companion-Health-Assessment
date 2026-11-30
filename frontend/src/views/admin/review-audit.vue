@@ -144,7 +144,7 @@ const columns = [
   { key: 'score',         label: '评分',     width: 80 },
   { key: 'familyName',    label: '评价家属', width: 100 },
   { key: 'companionName', label: '陪诊员',   width: 100 },
-  { key: 'content',       label: '评价内容', minWidth: 200 },
+  { key: 'content',       label: '评价内容', minWidth: 200, clamp: 3 },
   { key: 'valid',         label: '有效性',   width: 110 },
   { key: 'createTime',    label: '评价时间', width: 160, formatter: (v) => formatDateTime(v) }
 ]

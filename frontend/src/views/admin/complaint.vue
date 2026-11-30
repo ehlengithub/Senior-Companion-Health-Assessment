@@ -157,7 +157,7 @@ const columns = [
   { key: 'complainantName', label: '投诉家属', width: 100 },
   { key: 'targetUserName',  label: '涉及陪诊员', width: 100 },
   { key: 'type',            label: '类型',     width: 120 },
-  { key: 'content',         label: '详情',     minWidth: 220 },
+  { key: 'content',         label: '详情',     minWidth: 220, clamp: 3 },
   { key: 'status',          label: '状态',     width: 100 },
   { key: 'createTime',      label: '提交时间', width: 160, formatter: (v) => formatDateTime(v) }
 ]
@@ -251,6 +251,7 @@ onMounted(loadList)
       :data="list"
       :columns="columns"
       :mobile-fields="mobileFields"
+      :action-width="170"
       empty-text="暂无投诉"
     >
       <template #cell-type="{ row }">{{ row.typeLabel || row.type }}</template>
