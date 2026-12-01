@@ -219,9 +219,7 @@ public interface OperationsMapper {
      */
     @Select("""
             SELECT d, COUNT(*) AS total,
-                   SUM(CASE WHEN bucket = 'TAKEN' THEN 1 ELSE 0 END) AS taken,
-                   SUM(CASE WHEN bucket IN ('MISSED', 'LATE_TAKEN') THEN 1 ELSE 0 END) AS missed,
-                   SUM(CASE WHEN bucket = 'PENDING' THEN 1 ELSE 0 END) AS pending
+                   """ + MedicationBucketSql.SELECT_BUCKET_COLUMNS + """
             FROM (
               SELECT DATE_FORMAT(plan_time, '%Y-%m-%d') AS d,
             """ + MedicationBucketSql.CASE_BUCKET + """
@@ -277,7 +275,7 @@ public interface OperationsMapper {
               FROM medication_task
               WHERE deleted = 0 AND plan_time BETWEEN #{start} AND #{end}
             ) t
-            WHERE t.bucket IN ('MISSED', 'LATE_TAKEN')
+            WHERE t.""" + MedicationBucketSql.PREDICATE_MISSED + """
             """)
     Integer selectMissedMedicationCount(@Param("start") LocalDateTime start,
                                          @Param("end") LocalDateTime end);
@@ -304,7 +302,7 @@ public interface OperationsMapper {
               WHERE deleted = 0 AND plan_time BETWEEN #{start} AND #{end}
             ) x
             JOIN companion_order o ON o.deleted = 0 AND o.elder_id = x.elder_id
-            WHERE x.bucket IN ('MISSED', 'LATE_TAKEN')
+            WHERE x.""" + MedicationBucketSql.PREDICATE_MISSED + """
             GROUP BY o.id
             ORDER BY lastPlanTime DESC
             LIMIT #{limit}
@@ -329,9 +327,7 @@ public interface OperationsMapper {
      */
     @Select("""
             SELECT COUNT(*) AS total,
-                   COALESCE(SUM(CASE WHEN bucket = 'TAKEN' THEN 1 ELSE 0 END), 0) AS taken,
-                   COALESCE(SUM(CASE WHEN bucket IN ('MISSED', 'LATE_TAKEN') THEN 1 ELSE 0 END), 0) AS missed,
-                   COALESCE(SUM(CASE WHEN bucket = 'PENDING' THEN 1 ELSE 0 END), 0) AS pending
+                   """ + MedicationBucketSql.SELECT_BUCKET_COLUMNS_COALESCED + """
             FROM (
               SELECT
             """ + MedicationBucketSql.CASE_BUCKET + """
