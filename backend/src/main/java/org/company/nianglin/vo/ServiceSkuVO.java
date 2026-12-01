@@ -4,10 +4,10 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.experimental.Accessors;
 import org.company.nianglin.entity.ServiceSku;
+import org.company.nianglin.service.support.sku.ServiceSkuTerms;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -73,7 +73,7 @@ public class ServiceSkuVO {
                 .setBasePrice(money(sku.getBasePrice()))
                 .setOffHoursExtra(money(sku.getOffHoursExtra()))
                 .setDurationMinutes(sku.getDurationMinutes())
-                .setRequiredNodes(splitNodes(sku.getRequiredNodes()))
+                .setRequiredNodes(splitNodes(sku.getRequiredNodes(), sku.getSkuCode()))
                 .setRequiresDepartment(isTrue(sku.getRequiresDepartment()))
                 .setRequiresHospital(isTrue(sku.getRequiresHospital()))
                 .setCheckinMaxDistanceMeters(sku.getCheckinMaxDistanceMeters())
@@ -85,15 +85,20 @@ public class ServiceSkuVO {
         return value == null ? null : value.setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 
-    /** {@code "A,B,C"} → {@code ["A","B","C"]}；空串 / null → 空数组（不返回 null） */
+    /**
+     * {@code "A,B,C"} → {@code ["A","B","C"]}；空串 / null → 空数组（不返回 null）。
+     *
+     * <p>与履约侧穿过<b>同一份解析</b>（{@code ServiceSkuTerms.parse}）：
+     * 展示层如果自己再切一遍、并且不丢非法值，就会出现
+     * 「配置页显示三个必填节点、完结时只要求两个」这种对不上的情况。</p>
+     */
+    public static List<String> splitNodes(String raw, String skuCode) {
+        return ServiceSkuTerms.nodeNames(raw, skuCode);
+    }
+
+    /** 兼容旧调用：不知道 SKU 编码时也能解析 */
     public static List<String> splitNodes(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return List.of();
-        }
-        return Arrays.stream(raw.split(","))
-                .map(String::trim)
-                .filter(s -> !s.isEmpty())
-                .toList();
+        return splitNodes(raw, null);
     }
 
     private static Boolean isTrue(Integer flag) {

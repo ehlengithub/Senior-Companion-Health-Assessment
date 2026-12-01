@@ -18,6 +18,8 @@ import org.company.nianglin.mapper.OrderStatusLogMapper;
 import org.company.nianglin.mapper.SysUserMapper;
 import org.company.nianglin.security.LoginUser;
 import org.company.nianglin.service.impl.ExecutionServiceImpl;
+import org.company.nianglin.service.support.UserNameResolver;
+import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.service.impl.OrderServiceImpl;
 import org.company.nianglin.service.support.OrderTransitionService;
 import org.company.nianglin.service.support.OrderTransitionServiceImpl;
@@ -78,6 +80,12 @@ class CancelRetainsDownstreamTest {
     private SysUserMapper sysUserMapper;
     @Mock
     private OrderReadMapper orderReadMapper;
+
+    @Mock
+    private UserNameResolver userNameResolver;
+
+    /** 订单读取口径（ADR-0025 收口）——列表装配只问它 */
+    private OrderView orderView;
     @Mock
     private ElderService elderService;
     /** 打卡查询用的订单服务（鉴权走它）；取消路径另用真实实现 */
@@ -108,6 +116,7 @@ class CancelRetainsDownstreamTest {
     @BeforeEach
     void setUp() {
         MybatisLambdaCache.warmUp();
+        orderView = new OrderView(orderReadMapper, companionProfileMapper, userNameResolver);
         OrderTransitionService transitionService = new OrderTransitionServiceImpl(
                 orderMapper, statusLogMapper, companionProfileMapper, sysUserMapper);
         orderService = new OrderServiceImpl(orderMapper, statusLogMapper, rejectLogMapper,
@@ -117,7 +126,7 @@ class CancelRetainsDownstreamTest {
                 new org.company.nianglin.config.FulfillmentProperties(),
                 matchingService, new MatchingProperties(), orderCheckinMapper,
                 // ADR-0025 服务 SKU
-                null, null);
+                null, orderView, null);
         executionService = new ExecutionServiceImpl(orderMapper, orderCheckinMapper, trackMapper,
                 sysUserMapper, companionProfileMapper, orderServiceMock, fileStorageService,
                 messageService, progressHub, new ObjectMapper(), redisTemplate,

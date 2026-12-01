@@ -26,6 +26,8 @@ import org.company.nianglin.entity.ElderProfile;
 import org.company.nianglin.entity.OrderRejectLog;
 import org.company.nianglin.entity.OrderStatusLog;
 import org.company.nianglin.exception.BusinessException;
+import org.company.nianglin.service.support.UserNameResolver;
+import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.service.support.OrderTransitionService;
 import org.company.nianglin.service.support.OrderTransitionServiceImpl;
 import org.company.nianglin.mapper.CompanionOrderMapper;
@@ -130,6 +132,12 @@ class OrderServiceTest {
     private OrderReadMapper orderReadMapper;
 
     @Mock
+    private UserNameResolver userNameResolver;
+
+    /** 订单读取口径（ADR-0025 收口）——列表装配只问它 */
+    private OrderView orderView;
+
+    @Mock
     private ElderService elderService;
 
     @Mock
@@ -174,6 +182,7 @@ class OrderServiceTest {
         // 纯 Mockito 单测不起 Spring 容器，MyBatis-Plus 的 lambda 列名缓存是空的，
         // wrapper.set(...) 会直接抛 "can not find lambda cache"。详见 MybatisLambdaCache。
         MybatisLambdaCache.warmUp();
+        orderView = new OrderView(orderReadMapper, companionProfileMapper, userNameResolver);
 
         // 状态流转入口（ADR-0010）用**真实实现**而非 mock：
         // 状态机判定本身就是这些用例要验的行为，mock 掉等于把被测对象掏空。
@@ -188,7 +197,9 @@ class OrderServiceTest {
                 transitionService, orderFeeItemService, fulfillmentService, new FulfillmentProperties(),
                 matchingService, new MatchingProperties(), orderCheckinMapper,
                 // ADR-0025 服务 SKU：真实实现 + mock 的 Mapper，见上方字段注释
-                serviceSkuService, serviceSkuMapper);
+                serviceSkuService, orderView,
+                // 履约口径也走真实实现：必填节点解析与回落就是本类几条用例要验的行为
+                new org.company.nianglin.service.support.sku.ServiceSkuTerms(serviceSkuMapper, 2000));
     }
 
     @AfterEach

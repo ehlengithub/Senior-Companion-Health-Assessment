@@ -48,10 +48,11 @@ import org.company.nianglin.mapper.ElderProfileMapper;
 import org.company.nianglin.mapper.OrderReadMapper;
 import org.company.nianglin.mapper.OrderRejectLogMapper;
 import org.company.nianglin.mapper.OrderStatusLogMapper;
-import org.company.nianglin.mapper.ServiceSkuMapper;
 import org.company.nianglin.mapper.SysUserMapper;
 import org.company.nianglin.service.MatchingService;
 import org.company.nianglin.service.support.OrderTransitionService;
+import org.company.nianglin.service.support.order.OrderView;
+import org.company.nianglin.service.support.sku.ServiceSkuTerms;
 import org.company.nianglin.security.LoginUser;
 import org.company.nianglin.security.SecurityUtils;
 import org.company.nianglin.service.ElderService;
@@ -90,9 +91,8 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -205,12 +205,23 @@ public class OrderServiceImpl implements OrderService {
     private final ServiceSkuService serviceSkuService;
 
     /**
-     * 读 SKU 行本身（不是报价）——完结校验要拿 {@code required_nodes}。
+     * 订单读取口径（老人档案 / 姓名 / 年龄 / 金额）——批量装配时只问它。
      *
-     * <p>不放进 {@code ServiceSkuService} 是因为那里全是**展示面**口径（VO / 报价），
-     * 而这里是履约校验内部的读取。混在一起会让接口越来越肥且越来越难测。
+     * <p>原先本类自己 {@code loadElders} + {@code loadCompanionNames} +
+     * {@code ageOf}，而 Admin / Settlement / Statistics 三个 Service 各写一遍同款；
+     * 五份装配器对「这一步该不该脱敏」的答案并不一致（Settlement 先脱敏再进 VO，
+     * 本类先传原文由 VO 脱敏）。现在两张 Map 只存在于 {@link OrderView.Batch} 内部。</p>
      */
-    private final ServiceSkuMapper serviceSkuMapper;
+    private final OrderView orderView;
+
+    /**
+     * SKU 履约口径（不是报价）——下单必填项与完结校验都问它。
+     *
+     * <p>原先这里是裸的 {@code ServiceSkuMapper}，解析 {@code required_nodes} 的代码
+     * 在三个类里各写一遍，且三遍的回落并不相同；{@link ServiceSkuTerms} 把那段口径
+     * 收成一处，本类与 {@code ExecutionServiceImpl} 穿过同一个接缝。</p>
+     */
+    private final ServiceSkuTerms serviceSkuTerms;
 
     /**
      * 「完成服务前必须有打卡留痕」开关（closure-2026-11 · P0-3）。
@@ -297,10 +308,9 @@ public class OrderServiceImpl implements OrderService {
 
         // 服务商品（ADR-0025）——停用 / 不存在一律 3013，必填项由 SKU 决定
         ServiceSku sku = serviceSkuService.requireEnabled(dto.getServiceSkuId());
-        String hospital = requireBySku(dto.getHospital(), sku, true,
-                "请填写医院名称", sku.getName() + "需要指定医院");
-        String department = requireBySku(dto.getDepartment(), sku, false,
-                "请填写就诊科室", sku.getName() + "需要指定就诊科室");
+        ServiceSkuTerms.Terms terms = serviceSkuTerms.of(sku);
+        String hospital = requireBySku(dto.getHospital(), terms.requiresHospital(), sku.getName(), "医院名称");
+        String department = requireBySku(dto.getDepartment(), terms.requiresDepartment(), sku.getName(), "就诊科室");
 
         if (!dto.getVisitTime().isAfter(LocalDateTime.now())) {
             throw new BusinessException(ResultCode.ORDER_TIME_INVALID);
@@ -709,13 +719,12 @@ public class OrderServiceImpl implements OrderService {
     @Override
     public OrderVO detail(Long orderId) {
         CompanionOrder order = requireInvolved(orderId);
-        ElderProfile elder = loadElders(List.of(order.getElderId())).get(order.getElderId());
-        String companionName = order.getCompanionId() == null
-                ? null : loadCompanionNames(List.of(order.getCompanionId())).get(order.getCompanionId());
+        // 详情是「全名」口径的唯一豁免口（已在 business-rules §4.6 台账登记）
+        OrderView.Batch batch = orderView.load(List.of(order));
         return OrderVO.ofDetail(order,
-                elder == null ? null : elder.getName(),
-                elder == null ? null : ageOf(elder),
-                companionName,
+                batch.elderName(order, OrderView.NameStyle.FULL),
+                batch.elderAge(order),
+                batch.companionName(order, OrderView.NameStyle.FULL),
                 readPhotoList(order.getServicePhotos()))
                 .applyUrgeGate(order, urgeGate());
     }
@@ -1006,14 +1015,8 @@ public class OrderServiceImpl implements OrderService {
         if (Boolean.FALSE.equals(requireCheckinOnComplete)) {
             return;
         }
-        List<CheckinNode> required = requiredNodesOf(order);
-        if (required.isEmpty()) {
-            // 兜底：与一期口径一致（到院 + 完成）。走到这里说明 SKU 行缺失或配置被写坏，
-            // 宁可回到最严的老规则，也不能因为「读不到配置」变成「什么卡都不用打」。
-            required = List.of(CheckinNode.ARRIVE, CheckinNode.FINISH);
-            log.warn("订单所属 SKU 未配必填节点，回落到 到院+完成 | orderId={} | serviceType={}",
-                    order.getId(), order.getServiceType());
-        }
+        // 回落策略不在调用点决定：completionRequiredNodes 保证永不返回空集
+        List<CheckinNode> required = serviceSkuTerms.completionRequiredNodes(order);
         List<String> names = required.stream().map(CheckinNode::name).toList();
         List<OrderCheckin> rows = orderCheckinMapper.selectList(Wrappers.<OrderCheckin>lambdaQuery()
                 .eq(OrderCheckin::getOrderId, order.getId())
@@ -1029,39 +1032,6 @@ public class OrderServiceImpl implements OrderService {
             throw new BusinessException(ResultCode.ORDER_CHECKIN_REQUIRED,
                     "请先完成「" + String.join("、", missing) + "」打卡再结束服务");
         }
-    }
-
-    /**
-     * 订单所属 SKU 的必填打卡节点（ADR-0025）。
-     *
-     * <p>只认订单上的 {@code service_sku_id}；读不到（历史数据 / SKU 被删）
-     * 或解析失败时返回空列表，由调用方决定回落到最严的「到院 + 完成」。
-     * 解析失败<b>不抛异常</b>：完结订单的主路径不应该因为一行配置脏了就 500，
-     * 但也不能默默放行 —— 所以回落 + WARN，行为可见且可排查。</p>
-     */
-    private List<CheckinNode> requiredNodesOf(CompanionOrder order) {
-        if (order.getServiceSkuId() == null) {
-            return List.of();
-        }
-        ServiceSku sku = serviceSkuMapper.selectById(order.getServiceSkuId());
-        if (sku == null || sku.getRequiredNodes() == null || sku.getRequiredNodes().isBlank()) {
-            return List.of();
-        }
-        List<CheckinNode> nodes = new ArrayList<>();
-        for (String part : sku.getRequiredNodes().split(",")) {
-            String value = part.trim();
-            if (value.isEmpty()) {
-                continue;
-            }
-            CheckinNode node = CheckinNode.of(value);
-            if (node == null) {
-                log.warn("SKU 必填节点配置含非法值，已忽略 | skuCode={} | node={}",
-                        sku.getSkuCode(), value);
-                continue;
-            }
-            nodes.add(node);
-        }
-        return nodes;
     }
 
     /* ================================================================== */
@@ -1338,7 +1308,7 @@ public class OrderServiceImpl implements OrderService {
 
     /** 当前用户是否为该订单的就诊老人本人 */
     private boolean isOrderElder(CompanionOrder order, Long userId) {
-        ElderProfile elder = loadElders(List.of(order.getElderId())).get(order.getElderId());
+        ElderProfile elder = orderView.load(List.of(order)).elderOf(order);
         return elder != null && elder.getUserId() != null && elder.getUserId().equals(userId);
     }
 
@@ -1370,27 +1340,20 @@ public class OrderServiceImpl implements OrderService {
             return List.of();
         }
 
-        Map<Long, ElderProfile> elders = loadElders(records.stream()
-                .map(CompanionOrder::getElderId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList());
-        Map<Long, String> companionNames = loadCompanionNames(records.stream()
-                .map(CompanionOrder::getCompanionId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList());
+        OrderView.Batch batch = orderView.load(records);
+        OrderVO.UrgeGate gate = urgeGate();
 
         List<OrderVO> list = records.stream().map(order -> {
-            ElderProfile elder = elders.get(order.getElderId());
-            String elderName = elder == null ? null : elder.getName();
-            Integer age = elder == null ? null : ageOf(elder);
-            String companionName = order.getCompanionId() == null
-                    ? null : companionNames.get(order.getCompanionId());
-            return (withAddress
-                    ? OrderVO.ofHall(order, elderName, age, companionName)
-                    : OrderVO.ofList(order, elderName, age, companionName))
-                    .applyUrgeGate(order, urgeGate());
+            OrderVO vo = withAddress
+                    ? OrderVO.ofHall(order,
+                            batch.elderName(order, OrderView.NameStyle.MASKED),
+                            batch.elderAge(order),
+                            batch.companionName(order, OrderView.NameStyle.MASKED))
+                    : OrderVO.ofList(order,
+                            batch.elderName(order, OrderView.NameStyle.MASKED),
+                            batch.elderAge(order),
+                            batch.companionName(order, OrderView.NameStyle.MASKED));
+            return vo.applyUrgeGate(order, gate);
         }).toList();
 
         return list;
@@ -1402,38 +1365,6 @@ public class OrderServiceImpl implements OrderService {
                 ? fulfillmentProperties.getUrgeCooldownMinutes()
                 : operationParamService.getInt(OperationParam.URGE_COOLDOWN_MINUTES);
         return new OrderVO.UrgeGate(fulfillmentProperties.getUrgeMaxTimes(), cooldownMinutes);
-    }
-
-    /**
-     * 批量取老人档案（{@code id → 档案}）。
-     *
-     * <p>走 {@code OrderReadMapper} 而不是 {@code ElderProfileMapper}：
-     * 后者带逻辑删除过滤，会让已删除档案的历史订单丢失老人姓名，
-     * 而 M3 的删除流程刻意保留了物理行正是为了这些历史订单。</p>
-     */
-    private Map<Long, ElderProfile> loadElders(Collection<Long> elderIds) {
-        if (elderIds == null || elderIds.isEmpty()) {
-            return Map.of();
-        }
-        Map<Long, ElderProfile> map = new HashMap<>();
-        for (ElderProfile elder : orderReadMapper.selectEldersIgnoringLogicDelete(elderIds)) {
-            map.put(elder.getId(), elder);
-        }
-        return map;
-    }
-
-    /** 批量取陪诊员姓名（{@code userId → 真实姓名}） */
-    private Map<Long, String> loadCompanionNames(Collection<Long> companionIds) {
-        if (companionIds == null || companionIds.isEmpty()) {
-            return Map.of();
-        }
-        return companionProfileMapper.selectList(Wrappers.<CompanionProfile>lambdaQuery()
-                        .in(CompanionProfile::getUserId, companionIds))
-                .stream()
-                .filter(p -> p.getUserId() != null)
-                .collect(Collectors.toMap(CompanionProfile::getUserId,
-                        p -> p.getRealName() == null ? "" : p.getRealName(),
-                        (a, b) -> a));
     }
 
     /**
@@ -1641,30 +1572,30 @@ public class OrderServiceImpl implements OrderService {
     }
 
     /**
-     * 按 SKU 的两个必填开关判定医院 / 科室。
+     * 按 SKU 的必填开关判定一个下单字段。
      *
      * <p>ADR-0025：代办类没有科室、{@code DELIVER_DOC} 连医院都没有，所以两个字段从
-     * 「DTO 上的 {@code @NotBlank}」改为这里按 SKU 判定。空值返回 {@code null}
-     * 而<b>不是空串</b> —— 「没填」与「填了空」在 SQL 里不能合一。
+     * 「DTO 上的 {@code @NotBlank}」改为按 SKU 判定。空值返回 {@code null}
+     * 而<b>不是空串</b> —— 「没填」与「填了空」在 SQL 里不能合一。</p>
+     *
+     * <p>参数只剩「值 / 要不要 / 谁的 SKU / 字段名」四件：原先还多传一个布尔判别位
+     * 和两句预先拼好的文案，读签名看不出它到底在判哪个字段。</p>
      */
-    private static String requireBySku(String value, ServiceSku sku,
-                                       boolean hospital, String missingMsg, String reasonMsg) {
-        boolean required = hospital
-                ? (sku.getRequiresHospital() != null && sku.getRequiresHospital() == 1)
-                : (sku.getRequiresDepartment() != null && sku.getRequiresDepartment() == 1);
+    private static String requireBySku(String value, boolean required, String skuName, String fieldLabel) {
         String trimmed = value == null ? null : value.trim();
         if (trimmed == null || trimmed.isEmpty()) {
             if (required) {
-                throw new BusinessException(ResultCode.PARAM_ERROR, missingMsg);
+                throw new BusinessException(ResultCode.PARAM_ERROR,
+                        "请填写" + fieldLabel + "：" + skuName + "需要指定" + fieldLabel);
             }
             return null;
         }
         if (!required) {
             // 不必填却传了：保留（代办单也可能确实知道是哪个医院、哪个科）
-            log.debug("SKU 不要求该字段但客户端传了，按原值落库 | sku={} | value={}",
-                    sku.getSkuCode(), trimmed);
+            log.debug("SKU 不要求该字段但客户端传了，按原值落库 | sku={} | field={} | value={}",
+                    skuName, fieldLabel, trimmed);
         }
-        return trimmed.isEmpty() ? null : trimmed;
+        return trimmed;
     }
 
     /* ================================================================== */
@@ -1755,15 +1686,6 @@ public class OrderServiceImpl implements OrderService {
     /* ================================================================== */
     /* 内部工具：杂项                                                       */
     /* ================================================================== */
-
-    /** 由出生日期算年龄；日期为空返回 {@code null} 而不是 0 */
-    private static Integer ageOf(ElderProfile elder) {
-        if (elder.getBirthDate() == null) {
-            return null;
-        }
-        int years = java.time.Period.between(elder.getBirthDate(), LocalDate.now()).getYears();
-        return years < 0 ? null : years;
-    }
 
     /** 空串或纯空白视为「没填」，统一归一成 {@code null} */
     private static String clearable(String value) {

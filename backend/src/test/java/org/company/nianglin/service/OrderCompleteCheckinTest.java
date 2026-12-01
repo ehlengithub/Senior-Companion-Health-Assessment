@@ -18,12 +18,15 @@ import org.company.nianglin.entity.OrderCheckin;
 import org.company.nianglin.entity.ServiceSku;
 import org.company.nianglin.exception.BusinessException;
 import org.company.nianglin.mapper.CompanionOrderMapper;
+import org.company.nianglin.mapper.OrderReadMapper;
 import org.company.nianglin.mapper.CompanionProfileMapper;
 import org.company.nianglin.mapper.OrderCheckinMapper;
 import org.company.nianglin.mapper.OrderStatusLogMapper;
 import org.company.nianglin.mapper.ServiceSkuMapper;
 import org.company.nianglin.mapper.SysUserMapper;
 import org.company.nianglin.security.LoginUser;
+import org.company.nianglin.service.support.UserNameResolver;
+import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.service.impl.OrderServiceImpl;
 import org.company.nianglin.service.support.OrderTransitionService;
 import org.company.nianglin.service.support.OrderTransitionServiceImpl;
@@ -103,6 +106,15 @@ class OrderCompleteCheckinTest {
     private OrderCheckinMapper orderCheckinMapper;
 
     @Mock
+    private OrderReadMapper orderReadMapper;
+
+    @Mock
+    private UserNameResolver userNameResolver;
+
+    /** 订单读取口径（ADR-0025 收口） */
+    private OrderView orderView;
+
+    @Mock
     private ServiceSkuService serviceSkuService;
 
     @Mock
@@ -113,6 +125,7 @@ class OrderCompleteCheckinTest {
     @BeforeEach
     void setUp() {
         MybatisLambdaCache.warmUp();
+        orderView = new OrderView(orderReadMapper, companionProfileMapper, userNameResolver);
         loginAsCompanion();
 
         OrderTransitionService transitionService = new OrderTransitionServiceImpl(
@@ -123,7 +136,8 @@ class OrderCompleteCheckinTest {
                 transitionService, orderFeeItemService, null, new FulfillmentProperties(),
                 null, new MatchingProperties(), orderCheckinMapper,
                 // ADR-0025 服务 SKU：本类自己 provide，见下方 SKU 用例
-                serviceSkuService, serviceSkuMapper);
+                serviceSkuService, orderView,
+                new org.company.nianglin.service.support.sku.ServiceSkuTerms(serviceSkuMapper, 2000));
     }
 
     @AfterEach

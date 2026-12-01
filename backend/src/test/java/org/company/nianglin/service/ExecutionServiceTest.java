@@ -128,7 +128,8 @@ class ExecutionServiceTest {
         MybatisLambdaCache.warmUp();
         service = new ExecutionServiceImpl(orderMapper, checkinMapper, trackMapper, sysUserMapper,
                 companionProfileMapper, orderService, fileStorageService, messageService, progressHub,
-                new ObjectMapper(), redisTemplate, new TrackingProperties(), serviceSkuMapper);
+                new ObjectMapper(), redisTemplate, new TrackingProperties(),
+                new org.company.nianglin.service.support.sku.ServiceSkuTerms(serviceSkuMapper, 2000));
         // @Value 字段在纯单测里不会被注入，不手动设就是 0 ——
         // 那会让「任何非零距离都超限」，把距离相关的用例全部变成假红
         ReflectionTestUtils.setField(service, "maxDistanceMeters", 2000);

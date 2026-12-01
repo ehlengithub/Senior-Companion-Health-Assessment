@@ -77,6 +77,29 @@ public interface OrderTransitionService {
     void forceTerminalAsSystem(CompanionOrder order, OrderStatus target, String remark);
 
     /**
+     * 把一张<b>已在手</b>的订单退回待接单（放回大厅）。
+     *
+     * <p>这是「回到 {@code PENDING}」这条特殊链路的唯一写入口。它带宽不合法
+     * 向前流转，所以不能走 {@link #transition}；但它同样<br/>
+     * ① 要收敛履约风险、② 要写状态日志（操作人是 SYSTEM）、
+     * ③ 要用条件更新防并发、④ 要清空归属列（否则库里会出现「PENDING 但挂着
+     * companion_id」的单，而大厅过滤会漏掉这批单）。</p>
+     *
+     * <h3>为什么提升到本接口</h3>
+     *
+     * <p>原先 {@code AdminServiceImpl#releaseOrderToHall} 自己拼了一条 {@code lambdaUpdate}，
+     * 状态日志也是手写的 —— 于是 ADR-0010 「订单状态变更唯一入口」在代码里实际有三条写路径，
+     * 只有两条走本接口。封禁陪诊员时风险不回落（{@code collapseRiskOnLeavingPending}
+     * 不会跑）就是这条旁路的可观察后果。</p>
+     *
+     * @param order  订单实体（需带 {@code id}、{@code companionId}、当前 {@code status}）
+     * @param remark 写进状态日志的原因
+     * @return {@code true} 表示已放回大厅；{@code false} 表示并发下已被接走 / 改派，
+     *         调用方无需报错（结果一致：这单已不在他名下）
+     */
+    boolean releaseToHall(CompanionOrder order, String remark);
+
+    /**
      * 操作人上下文。
      *
      * @param userId  操作人 id

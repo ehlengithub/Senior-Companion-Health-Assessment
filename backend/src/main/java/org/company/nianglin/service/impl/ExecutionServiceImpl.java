@@ -24,9 +24,8 @@ import org.company.nianglin.exception.BusinessException;
 import org.company.nianglin.mapper.CompanionOrderMapper;
 import org.company.nianglin.mapper.CompanionProfileMapper;
 import org.company.nianglin.mapper.CompanionTrackMapper;
-import org.company.nianglin.entity.ServiceSku;
 import org.company.nianglin.mapper.OrderCheckinMapper;
-import org.company.nianglin.mapper.ServiceSkuMapper;
+import org.company.nianglin.service.support.sku.ServiceSkuTerms;
 import org.company.nianglin.mapper.SysUserMapper;
 import org.company.nianglin.security.LoginUser;
 import org.company.nianglin.security.SecurityUtils;
@@ -132,23 +131,21 @@ public class ExecutionServiceImpl implements ExecutionService {
     private final StringRedisTemplate redisTemplate;
     private final TrackingProperties tracking;
     /**
-     * 读订单所属 SKU 的打卡阈值（ADR-0025）。
+     * SKU 履约口径（ADR-0025）——进度百分比要知道「该打几个必填卡」。
      *
-     * <p>放在构造参数<b>末尾</b>：本类有 3 处测试用位置参数构造它，
+     * <p>放在构造参数<b>末尾</b>：本类有 2 处测试用位置参数构造它，
      * 中间插一个会让所有调用点静默错位。</p>
      */
-    private final ServiceSkuMapper serviceSkuMapper;
+    private final ServiceSkuTerms serviceSkuTerms;
 
     /**
      * 打卡坐标允许偏离订单地址的最大距离（米）—— <b>兜底值</b>。
      *
      * <p>ADR-0025 起真实阈值来自订单所属 SKU 的 {@code checkin_max_distance_meters}
-     * （陪诊 2000 / 代办 5000）。这里只在订单没有 SKU 或 SKU 行读不到时生效。</p>
-     *
-     * <p>为什么不直接删掉全局配置：历史订单（V19 之前）与数据修复场景可能没有
-     * {@code service_sku_id}，删掉就等于让那批订单的打卡校验静默失效 ——
-     * 而「静默失效的校验」正是本类注释反复痛斥的那种缺陷。</p>
+     * （陪诊 2000 / 代办 5000），兜底逻辑已收进 {@link ServiceSkuTerms}。
+     * 本字段保留仅因为历史注释与测试夹具引用它，解析口径不再看这里。</p>
      */
+    @Deprecated
     @Value("${nianglin.order.checkin-max-distance-meters:2000}")
     private int maxDistanceMeters;
 
@@ -212,7 +209,7 @@ public class ExecutionServiceImpl implements ExecutionService {
         } else {
             // ADR-0025：阈值按 SKU 走 —— 代办类的目的地更分散（药房、检验楼、患者家），
             // 2000 米会把正常的代办打卡全部打回 4001
-            int maxDistance = maxDistanceOf(order);
+            int maxDistance = serviceSkuTerms.of(order).checkinMaxDistanceMeters();
             if (distance > maxDistance) {
                 throw new BusinessException(ResultCode.NOT_IN_CHECKIN_RANGE,
                         "距陪诊地点约 " + distance + " 米，超出 " + maxDistance + " 米范围，打卡无效");
@@ -267,70 +264,6 @@ public class ExecutionServiceImpl implements ExecutionService {
         notifyProgress(order, node, remark);
 
         return CheckinResultVO.of(row);
-    }
-
-    /**
-     * 订单所属 SKU 的必填节点枚举名（ADR-0025），用于进度百分比与前端节点集。
-     *
-     * <p>读不到 / 未配 / 解析出非法值时返回空列表：调用方（{@link ProgressVO}）
-     * 会回落到旧的「序号 / 6」口径，而完结校验会回落到最严的「到院 + 完成」。
-     * 两处回落都留日志，不做静默降级。</p>
-     */
-    private List<String> requiredNodesOf(CompanionOrder order) {
-        if (order == null || order.getServiceSkuId() == null) {
-            return List.of();
-        }
-        ServiceSku sku;
-        try {
-            sku = serviceSkuMapper.selectById(order.getServiceSkuId());
-        } catch (RuntimeException e) {
-            log.warn("读 SKU 必填节点失败 | orderId={} | skuId={} | {}",
-                    order.getId(), order.getServiceSkuId(), e.toString());
-            return List.of();
-        }
-        if (sku == null || sku.getRequiredNodes() == null || sku.getRequiredNodes().isBlank()) {
-            return List.of();
-        }
-        List<String> nodes = new ArrayList<>();
-        for (String part : sku.getRequiredNodes().split(",")) {
-            String value = part.trim();
-            if (value.isEmpty()) {
-                continue;
-            }
-            if (CheckinNode.of(value) == null) {
-                log.warn("SKU 必填节点配置含非法值，已忽略 | skuCode={} | node={}",
-                        sku.getSkuCode(), value);
-                continue;
-            }
-            nodes.add(value);
-        }
-        return nodes;
-    }
-
-    /**
-     * 本次打卡允许的最大偏离距离（米，ADR-0025）。
-     *
-     * <p>优先取订单所属 SKU 的 {@code checkin_max_distance_meters}；
-     * SKU 缺失 / 未配 / 读库异常时回落到全局配置 {@code maxDistanceMeters}。
-     * 回落 + WARN，不抛异常：打卡主流程不该因为一行配置脏了就 500，
-     * 但也不能悄悄放宽 —— 所以留一条可排查的日志。</p>
-     */
-    private int maxDistanceOf(CompanionOrder order) {
-        if (order != null && order.getServiceSkuId() != null) {
-            try {
-                ServiceSku sku = serviceSkuMapper.selectById(order.getServiceSkuId());
-                if (sku != null && sku.getCheckinMaxDistanceMeters() != null
-                        && sku.getCheckinMaxDistanceMeters() > 0) {
-                    return sku.getCheckinMaxDistanceMeters();
-                }
-                log.warn("订单所属 SKU 未配打卡阈值，回落全局配置 | orderId={} | skuId={}",
-                        order.getId(), order.getServiceSkuId());
-            } catch (RuntimeException e) {
-                log.warn("读 SKU 打卡阈值失败，回落全局配置 | orderId={} | skuId={} | {}",
-                        order.getId(), order.getServiceSkuId(), e.toString());
-            }
-        }
-        return maxDistanceMeters > 0 ? maxDistanceMeters : 2000;
     }
 
     /* ================================================================== */
@@ -405,7 +338,7 @@ public class ExecutionServiceImpl implements ExecutionService {
             }
         }
         return ProgressVO.of(orderId, order.getStatus(), last, finished, lastTime,
-                requiredNodesOf(order), order.getServiceType());
+                serviceSkuTerms.of(order).requiredNodeNames(), order.getServiceType());
     }
 
     /* ================================================================== */

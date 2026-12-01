@@ -7,7 +7,11 @@ import org.company.nianglin.common.ResultCode;
 import org.company.nianglin.dto.AdminReviewQuery;
 import org.company.nianglin.entity.OrderReview;
 import org.company.nianglin.exception.BusinessException;
+import org.company.nianglin.mapper.CompanionProfileMapper;
+import org.company.nianglin.mapper.OrderReadMapper;
 import org.company.nianglin.mapper.OrderReviewMapper;
+import org.company.nianglin.service.support.OrderTransitionService;
+import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.service.impl.AdminServiceImpl;
 import org.company.nianglin.service.support.UserNameResolver;
 import org.company.nianglin.support.MybatisLambdaCache;
@@ -70,17 +74,31 @@ class AdminServiceReviewListTest {
     @Mock
     private UserNameResolver userNameResolver;
 
+    @Mock
+    private OrderReadMapper orderReadMapper;
+
+    @Mock
+    private CompanionProfileMapper companionProfileMapper;
+
+    /** 订单读取口径（ADR-0025 收口）——列表装配只问它 */
+    private OrderView orderView;
+
+    /** 状态写入唯一入口（ADR-0010）——封禁陪诊员放回大厅经它 */
+    @Mock
+    private OrderTransitionService orderTransitionService;
+
     private AdminServiceImpl service;
 
     @BeforeEach
     void setUp() {
         MybatisLambdaCache.warmUp();
+        orderView = new OrderView(orderReadMapper, companionProfileMapper, userNameResolver);
         // 未用到的依赖传 null：本类只走评价巡查这一条只读路径。
         // 第 11 位是 orderReviewMapper（E4 新增的构造器参数）。
         service = new AdminServiceImpl(null, null, null, null, null, null,
                 null, null, null, null, orderReviewMapper, null,
                 null, null, userNameResolver, null, null, null,
-                new ObjectMapper(), null);
+                new ObjectMapper(), null, orderView, orderTransitionService);
     }
 
     /* ================================================================== */

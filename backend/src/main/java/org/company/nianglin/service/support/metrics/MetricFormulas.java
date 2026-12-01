@@ -62,7 +62,7 @@ public final class MetricFormulas {
     public static String fulfillmentRate(Map<String, Object> orderStats) {
         long completed = longOf(orderStats, "completedCount");
         long cancelled = longOf(orderStats, "cancelledCount");
-        return percent(completed, completed + cancelled);
+        return Ratios.doneOfDonePlusCancelled(completed, cancelled);
     }
 
     /**
@@ -78,7 +78,7 @@ public final class MetricFormulas {
     public static String completionRate(Map<String, Object> orderStats) {
         long completed = longOf(orderStats, "completedCount");
         long onTime = longOf(orderStats, "onTimeCompletedCount");
-        return percent(onTime, completed);
+        return Ratios.onTimeOfDone(onTime, completed);
     }
 
     /**
@@ -164,7 +164,10 @@ public final class MetricFormulas {
         }
     }
 
-    /** 百分比字符串（两位小数 + {@code %}）；分母为 0 时 {@code "0.00%"} */
+    /** 百分比字符串（两位小数 + {@code %}）；分母为 0 时 {@code "0.00%"}。
+     *
+     * <p>业务比率不要直接调它 —— 用 {@link Ratios}：那里每个方法名都写明分母，
+     * 而这里只有两个裸数字。保留本方法只为 {@code Ratios} 与历史工具类共用同一渲染规则。</p> */
     public static String percent(long numerator, long denominator) {
         return ChartDataVO.percent(numerator, denominator);
     }

@@ -10,7 +10,9 @@ import org.company.nianglin.mapper.AdminReadMapper;
 import org.company.nianglin.mapper.OrderReadMapper;
 import org.company.nianglin.mapper.StatisticsMapper;
 import org.company.nianglin.service.impl.StatisticsServiceImpl;
+import org.company.nianglin.mapper.CompanionProfileMapper;
 import org.company.nianglin.service.support.UserNameResolver;
+import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.support.MybatisLambdaCache;
 import org.company.nianglin.vo.StatisticsOverviewVO;
 import org.junit.jupiter.api.BeforeEach;
@@ -87,13 +89,17 @@ class StatisticsServiceTest {
     @Mock
     private UserNameResolver userNameResolver;
 
+    @Mock
+    private CompanionProfileMapper companionProfileMapper;
+
     private StatisticsServiceImpl service;
 
     @BeforeEach
     void setUp() {
         MybatisLambdaCache.warmUp();
         service = new StatisticsServiceImpl(statisticsMapper, adminReadMapper, orderReadMapper,
-                adminService, exportService, userNameResolver);
+                adminService, exportService, userNameResolver,
+                new OrderView(orderReadMapper, companionProfileMapper, userNameResolver));
         ReflectionTestUtils.setField(service, "maxExportRows", MAX_EXPORT_ROWS);
     }
 

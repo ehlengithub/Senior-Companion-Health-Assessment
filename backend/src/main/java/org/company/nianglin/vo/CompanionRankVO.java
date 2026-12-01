@@ -3,6 +3,7 @@ package org.company.nianglin.vo;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.experimental.Accessors;
+import org.company.nianglin.service.support.metrics.Ratios;
 import org.company.nianglin.util.MaskUtil;
 
 import java.math.BigDecimal;
@@ -65,7 +66,7 @@ public class CompanionRankVO {
                 .setCompanionName(MaskUtil.name(companionName))
                 .setOrderCount((int) orderCount)
                 .setCompletedCount((int) completedCount)
-                .setCompletedRate(ChartDataVO.percent(completedCount, orderCount))
+                .setCompletedRate(Ratios.doneOfAllOrders(completedCount, orderCount))
                 .setScore(score == null ? "0.00" : score.setScale(2, RoundingMode.HALF_UP).toPlainString());
     }
 }

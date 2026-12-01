@@ -19,10 +19,13 @@ import org.company.nianglin.entity.OrderFulfillmentEvent;
 import org.company.nianglin.exception.BusinessException;
 import org.company.nianglin.mapper.AdminOperLogMapper;
 import org.company.nianglin.mapper.CompanionOrderMapper;
+import org.company.nianglin.mapper.OrderReadMapper;
 import org.company.nianglin.mapper.CompanionProfileMapper;
 import org.company.nianglin.mapper.OrderFulfillmentEventMapper;
 import org.company.nianglin.mapper.OrderRejectLogMapper;
 import org.company.nianglin.security.LoginUser;
+import org.company.nianglin.service.support.OrderTransitionService;
+import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.service.impl.AdminServiceImpl;
 import org.company.nianglin.service.support.OperLogRecorderImpl;
 import org.company.nianglin.service.support.UserNameResolver;
@@ -113,16 +116,27 @@ class AdminReassignTest {
     @Mock
     private UserNameResolver userNameResolver;
 
+    @Mock
+    private OrderReadMapper orderReadMapper;
+
+    /** 订单读取口径（ADR-0025 收口）——列表装配只问它 */
+    private OrderView orderView;
+
+    /** 状态写入唯一入口（ADR-0010）——封禁陪诊员放回大厅经它 */
+    @Mock
+    private OrderTransitionService orderTransitionService;
+
     private AdminServiceImpl service;
 
     @BeforeEach
     void setUp() {
         MybatisLambdaCache.warmUp();
+        orderView = new OrderView(orderReadMapper, companionProfileMapper, userNameResolver);
         // 审计走真实实现：本组要验证「日志里记的是前后陪诊员」，mock 掉就测不到
         service = new AdminServiceImpl(null, companionProfileMapper, null, null, orderMapper,
                 operLogMapper, new OperLogRecorderImpl(operLogMapper, userNameResolver), null, null,
                 orderRejectLogMapper, null, fulfillmentEventMapper,
-                messageService, orderService, null, null, null, null, new ObjectMapper(), null);
+                messageService, orderService, null, null, null, null, new ObjectMapper(), null, orderView, orderTransitionService);
         loginAsAdmin();
     }
 

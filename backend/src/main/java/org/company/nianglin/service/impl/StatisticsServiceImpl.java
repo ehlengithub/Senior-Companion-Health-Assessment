@@ -1,5 +1,6 @@
 package org.company.nianglin.service.impl;
 
+import org.company.nianglin.service.support.metrics.Ratios;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,6 +27,7 @@ import org.company.nianglin.service.ExportService;
 import org.company.nianglin.service.OperationParamService;
 import org.company.nianglin.service.StatisticsService;
 import org.company.nianglin.service.support.UserNameResolver;
+import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.util.MaskUtil;
 import org.company.nianglin.vo.AdminUserVO;
 import org.company.nianglin.vo.ChartDataVO;
@@ -83,6 +85,8 @@ public class StatisticsServiceImpl implements StatisticsService {
     private final AdminService adminService;
     private final ExportService exportService;
     private final UserNameResolver userNameResolver;
+    /** 订单读取口径（ADR-0025 收口）——导出行的姓名 / 年龄只问它 */
+    private final OrderView orderView;
 
     /**
      * 运营参数服务（V4 · P2-3）；纯单测未注入时为 {@code null}，
@@ -145,8 +149,8 @@ public class StatisticsServiceImpl implements StatisticsService {
                 .setCompletedCount((int) completed)
                 .setCancelledCount((int) cancelled)
                 .setInProgressCount((int) inProgress)
-                .setCompletedRate(ChartDataVO.percent(completed, orderTotal))
-                .setCancelRate(ChartDataVO.percent(cancelled, orderTotal));
+                .setCompletedRate(Ratios.doneOfAllOrders(completed, orderTotal))
+                .setCancelRate(Ratios.cancelledOfAllOrders(cancelled, orderTotal));
 
         StatisticsOverviewVO.User user = new StatisticsOverviewVO.User()
                 .setTotalCount((int) userTotal)
@@ -452,51 +456,28 @@ public class StatisticsServiceImpl implements StatisticsService {
     /**
      * 订单实体 → 导出行。
      *
-     * <p>三次批量查询覆盖全部行（老人 / 家属与陪诊员姓名），
-     * 不做逐条查询：1 万行逐条查会产生 3 万次往返。</p>
+     * <p>老人档案与两类姓名由 {@link OrderView} 批量取，不做逐条查询：
+     * 1 万行逐条查会产生 3 万次往返。</p>
      */
     private List<OrderExportVO> toOrderExportRows(List<CompanionOrder> orders) {
         if (orders.isEmpty()) {
             return List.of();
         }
 
-        Set<Long> elderIds = new LinkedHashSet<>();
-        Set<Long> userIds = new LinkedHashSet<>();
-        for (CompanionOrder order : orders) {
-            if (order.getElderId() != null) {
-                elderIds.add(order.getElderId());
-            }
-            if (order.getFamilyId() != null) {
-                userIds.add(order.getFamilyId());
-            }
-            if (order.getCompanionId() != null) {
-                userIds.add(order.getCompanionId());
-            }
-        }
-
-        Map<Long, ElderProfile> elders = new HashMap<>();
-        if (!elderIds.isEmpty()) {
-            for (ElderProfile elder : orderReadMapper.selectEldersIgnoringLogicDelete(elderIds)) {
-                elders.put(elder.getId(), elder);
-            }
-        }
-        Map<Long, String> names = userNameResolver.resolveAll(userIds);
-
+        OrderView.Batch batch = orderView.load(orders);
         List<OrderExportVO> rows = new ArrayList<>(orders.size());
         for (CompanionOrder order : orders) {
-            ElderProfile elder = elders.get(order.getElderId());
             OrderExportVO row = new OrderExportVO();
             row.setOrderNo(order.getOrderNo());
-            row.setElderName(MaskUtil.name(elder == null ? null : elder.getName()));
-            row.setElderAge(ageOf(elder));
-            row.setFamilyName(MaskUtil.name(names.get(order.getFamilyId())));
-            row.setCompanionName(MaskUtil.name(names.get(order.getCompanionId())));
+            row.setElderName(batch.elderName(order, OrderView.NameStyle.MASKED));
+            row.setElderAge(batch.elderAge(order));
+            row.setFamilyName(batch.familyName(order, OrderView.NameStyle.MASKED));
+            row.setCompanionName(batch.companionName(order, OrderView.NameStyle.MASKED));
             row.setHospital(order.getHospital());
             row.setDepartment(order.getDepartment());
             row.setVisitTime(format(order.getVisitTime()));
             row.setStatusLabel(OrderStatus.labelOf(order.getStatus()));
-            row.setFee(order.getFee() == null
-                    ? null : order.getFee().setScale(2, RoundingMode.HALF_UP).toPlainString());
+            row.setFee(OrderView.money(order.getFee()));
             row.setPaymentStatusLabel(PaymentStatus.labelOf(order.getPaymentStatus()));
             row.setCreateTime(format(order.getCreateTime()));
             row.setAcceptTime(format(order.getAcceptTime()));

@@ -70,8 +70,10 @@ import org.company.nianglin.service.MessageService;
 import org.company.nianglin.service.OrderService;
 import org.company.nianglin.service.support.GovernanceTimeoutPolicy;
 import org.company.nianglin.service.support.OperLogRecorder;
+import org.company.nianglin.service.support.OrderTransitionService;
 import org.company.nianglin.service.support.ReviewTagCodec;
 import org.company.nianglin.service.support.UserNameResolver;
+import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.util.AesUtil;
 import org.company.nianglin.util.ComplianceCheckUtil;
 import org.company.nianglin.util.MaskUtil;
@@ -185,6 +187,21 @@ public class AdminServiceImpl implements AdminService {
      * <p>放在构造参数<b>末尾</b>是为了不改动既有位置参数调用的顺序。</p>
      */
     private final OrderStatusLogMapper orderStatusLogMapper;
+
+    /**
+     * 订单读取口径（老人档案 / 姓名 / 年龄）——装配列表时只问它。
+     *
+     * <p>放在构造参数<b>末尾</b>：本类有 10 处测试用位置参数构造它，
+     * 中间插一个会让所有调用点静默错位。</p>
+     */
+    private final OrderView orderView;
+
+    /**
+     * 状态流转唯一入口（ADR-0010）——封禁陪诊员把在手订单放回大厅时经由它。
+     *
+     * <p>放在构造参数<b>末尾</b>：同上（位置参数调用点会静默错位）。</p>
+     */
+    private final OrderTransitionService orderTransitionService;
 
     /**
      * 投诉「处理中超时」阈值（天，closure-2026-11 · P1-6）。
@@ -443,34 +460,19 @@ public class AdminServiceImpl implements AdminService {
     /**
      * 处置方式 RELEASE：把在手订单放回大厅（由别人接手）。
      *
-     * <p><b>与 P0-1 的改派语义完全一致</b>：同样是
-     * 「`PENDING` + `companion_id IS NULL` + `version + 1`」。
-     * 两处写法若不一致，系统里会出现两种「PENDING 但有 companion_id」的单，
-     * 大厅过滤会漏掉这批单 —— 比现状更糟。</p>
-     *
-     * <p>用条件更新而不是先查后写：条件是「仍指派给他 且 仍是已接单/服务中」，
-     * 并发下已被别人接走或改派的单不会被误改。</p>
+     * <p>状态写入走 {@link OrderTransitionService#releaseToHall} 这唯一入口 ——
+     * 本类<b>不再自己拼状态 UPDATE</b>。原先这里有一条 {@code lambdaUpdate} 直接把
+     * {@code status} 改成 {@code PENDING}，于是 ADR-0010 的「唯一入口」在代码里实际有三条，
+     * 而这条旁路既不跑 {@code collapseRiskOnLeavingPending}，也要手写状态日志。</p>
      */
     private void releaseOrderToHall(CompanionOrder order) {
-        OrderStatus from = OrderStatus.of(order.getStatus());
-        int rows = orderMapper.update(null, Wrappers.<CompanionOrder>lambdaUpdate()
-                .set(CompanionOrder::getStatus, OrderStatus.PENDING.name())
-                .setSql("companion_id = NULL")
-                .setSql("accept_time = NULL")
-                .setSql("start_time = NULL")
-                .setSql("version = version + 1")
-                .eq(CompanionOrder::getId, order.getId())
-                .eq(CompanionOrder::getCompanionId, order.getCompanionId())
-                .in(CompanionOrder::getStatus,
-                        OrderStatus.ACCEPTED.name(), OrderStatus.IN_SERVICE.name()));
-        if (rows == 0) {
+        boolean released = orderTransitionService.releaseToHall(order, "陪诊员账号被封禁，订单退回待接单");
+        if (!released) {
             // 并发下这张单已经不在他名下了 —— 不影响结果，也不该在这里抛错
             log.warn("放回大厅失败：订单已不在该陪诊员名下 | orderId={} | companionId={}",
                     order.getId(), order.getCompanionId());
             return;
         }
-        writeSystemStatusLog(order.getId(), from, OrderStatus.PENDING,
-                "陪诊员账号被封禁，订单退回待接单");
         writeReleaseEvent(order);
         notifyOrderReleased(order);
     }
@@ -490,21 +492,6 @@ public class AdminServiceImpl implements AdminService {
         params.put("orderNo", order.getOrderNo());
         params.put("reason", cancelReason);
         messageService.send(order.getFamilyId(), MessageType.ORDER_CANCELLED, order.getId(), params);
-    }
-
-    /** 放回大厅的订单状态日志：操作人是系统，不是某个人 */
-    private void writeSystemStatusLog(Long orderId, OrderStatus from, OrderStatus to, String remark) {
-        OrderStatusLog row = new OrderStatusLog();
-        row.setOrderId(orderId);
-        row.setFromStatus(from == null ? null : from.name());
-        row.setToStatus(to.name());
-        row.setOperatorId(null);
-        row.setOperatorName(null);
-        row.setOperatorRole(RoleConstants.SYSTEM);
-        row.setRemark(remark);
-        row.setIsForce(1);
-        row.setOperateTime(LocalDateTime.now());
-        orderStatusLogMapper.insert(row);
     }
 
     /** 放回大厅的履约事件：让风险中心与订单详情能看出「因封禁导致的改派」 */
@@ -1045,17 +1032,7 @@ public class AdminServiceImpl implements AdminService {
             return List.of();
         }
 
-        List<Long> elderIds = orders.stream()
-                .map(CompanionOrder::getElderId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
-        Map<Long, ElderProfile> elders = new HashMap<>();
-        if (!elderIds.isEmpty()) {
-            for (ElderProfile elder : orderReadMapper.selectEldersIgnoringLogicDelete(elderIds)) {
-                elders.put(elder.getId(), elder);
-            }
-        }
+        OrderView.Batch batch = orderView.load(orders);
 
         Set<Long> coordinated = new HashSet<>(adminReadMapper.selectAdminCoordinatedOrderIds(
                 orders.stream().map(CompanionOrder::getId).toList()));
@@ -1068,11 +1045,10 @@ public class AdminServiceImpl implements AdminService {
                 // 按 NORMAL 展示与顶部计数的口径保持一致（脏值同样并入 normal）
                 risk = FulfillmentRisk.NORMAL;
             }
-            ElderProfile elder = elders.get(order.getElderId());
             return new AdminFulfillmentRiskItemVO()
                     .setOrderId(order.getId())
-                    .setOrderNo(MaskUtil.generic(order.getOrderNo(), 4, 4))
-                    .setElderName(elder == null ? null : MaskUtil.name(elder.getName()))
+                    .setOrderNo(OrderView.maskedOrderNo(order))
+                    .setElderName(batch.elderName(order, OrderView.NameStyle.MASKED))
                     .setHospital(order.getHospital())
                     .setDepartment(order.getDepartment())
                     .setVisitTime(order.getVisitTime())
@@ -1322,22 +1298,9 @@ public class AdminServiceImpl implements AdminService {
             return List.of();
         }
 
-        List<Long> elderIds = orders.stream()
-                .map(CompanionOrder::getElderId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
-        Map<Long, ElderProfile> elders = new HashMap<>();
-        if (!elderIds.isEmpty()) {
-            for (ElderProfile elder : orderReadMapper.selectEldersIgnoringLogicDelete(elderIds)) {
-                elders.put(elder.getId(), elder);
-            }
-        }
-
-        Map<Long, String> companionNames = userNameResolver.resolveAll(orders.stream()
-                .map(CompanionOrder::getCompanionId)
-                .filter(Objects::nonNull)
-                .collect(LinkedHashSet::new, LinkedHashSet::add, LinkedHashSet::addAll));
+        // 姓名 / 年龄口径统一走 OrderView：本方法原先自己拉老人档案 + 自己拼陪诊员 Map，
+        // 与家属列表、结算、导出各写一遍（且脱敏时机不一致）
+        OrderView.Batch batch = orderView.load(orders);
 
         List<Long> orderIds = orders.stream().map(CompanionOrder::getId).toList();
         Map<Long, Long> complaintIds = new HashMap<>();
@@ -1351,11 +1314,10 @@ public class AdminServiceImpl implements AdminService {
 
         List<AdminOrderVO> records = new ArrayList<>(orders.size());
         for (CompanionOrder order : orders) {
-            ElderProfile elder = elders.get(order.getElderId());
             OrderVO base = OrderVO.ofList(order,
-                    elder == null ? null : elder.getName(),
-                    ageOf(elder),
-                    companionNames.get(order.getCompanionId()));
+                    batch.elderName(order, OrderView.NameStyle.MASKED),
+                    batch.elderAge(order),
+                    batch.companionName(order, OrderView.NameStyle.MASKED));
             records.add(AdminOrderVO.of(base, complaintIds.get(order.getId()),
                     order.getArbitrateFlag(), order.getRefundFlag()));
         }
@@ -1629,9 +1591,6 @@ public class AdminServiceImpl implements AdminService {
 
     /** 由出生日期算年龄；出生日期缺失返回 {@code null} */
     private static Integer ageOf(ElderProfile elder) {
-        if (elder == null || elder.getBirthDate() == null) {
-            return null;
-        }
-        return Period.between(elder.getBirthDate(), LocalDate.now()).getYears();
+        return OrderView.ageOf(elder);
     }
 }

@@ -6,7 +6,10 @@ import org.company.nianglin.dto.AdminOrderQuery;
 import org.company.nianglin.entity.CompanionOrder;
 import org.company.nianglin.mapper.AdminReadMapper;
 import org.company.nianglin.mapper.CompanionOrderMapper;
+import org.company.nianglin.mapper.CompanionProfileMapper;
 import org.company.nianglin.mapper.OrderReadMapper;
+import org.company.nianglin.service.support.OrderTransitionService;
+import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.service.impl.AdminServiceImpl;
 import org.company.nianglin.service.support.UserNameResolver;
 import org.company.nianglin.support.MybatisLambdaCache;
@@ -43,6 +46,16 @@ class AdminOrderFlagFilterTest {
     private AdminReadMapper adminReadMapper;
     @Mock
     private OrderReadMapper orderReadMapper;
+
+    @Mock
+    private CompanionProfileMapper companionProfileMapper;
+
+    /** 订单读取口径（ADR-0025 收口）——列表装配只问它 */
+    private OrderView orderView;
+
+    /** 状态写入唯一入口（ADR-0010）——封禁陪诊员放回大厅经它 */
+    @Mock
+    private OrderTransitionService orderTransitionService;
     @Mock
     private UserNameResolver userNameResolver;
 
@@ -51,10 +64,11 @@ class AdminOrderFlagFilterTest {
     @BeforeEach
     void setUp() {
         MybatisLambdaCache.warmUp();
+        orderView = new OrderView(orderReadMapper, companionProfileMapper, userNameResolver);
         adminService = new AdminServiceImpl(null, null, null, null, orderMapper, null,
                 null, adminReadMapper, orderReadMapper, null, null, null,
                 null, null, userNameResolver, null, null, null,
-                new com.fasterxml.jackson.databind.ObjectMapper(), null);
+                new com.fasterxml.jackson.databind.ObjectMapper(), null, orderView, orderTransitionService);
         // 空页即可：本类只关心筛选条件进了没有 WHERE
         given(orderMapper.selectPage(any(), any())).willReturn(new Page<>());
     }

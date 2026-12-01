@@ -25,6 +25,8 @@ import org.company.nianglin.mapper.OrderStatusLogMapper;
 import org.company.nianglin.mapper.SysUserMapper;
 import org.company.nianglin.security.LoginUser;
 import org.company.nianglin.service.impl.MatchingServiceImpl;
+import org.company.nianglin.service.support.UserNameResolver;
+import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.service.impl.OrderServiceImpl;
 import org.company.nianglin.service.support.OrderTransitionService;
 import org.company.nianglin.support.MybatisLambdaCache;
@@ -87,6 +89,12 @@ class CompanionAcceptingGateTest {
     private SysUserMapper sysUserMapper;
     @Mock
     private OrderReadMapper orderReadMapper;
+
+    @Mock
+    private UserNameResolver userNameResolver;
+
+    /** 订单读取口径（ADR-0025 收口）——列表装配只问它 */
+    private OrderView orderView;
     @Mock
     private ElderService elderService;
     @Mock
@@ -116,6 +124,7 @@ class CompanionAcceptingGateTest {
     @BeforeEach
     void setUp() {
         MybatisLambdaCache.warmUp();
+        orderView = new OrderView(orderReadMapper, companionProfileMapper, userNameResolver);
         // 大厅/接单链路不碰状态流转入口（ADR-0010），这里传 null
         orderService = new OrderServiceImpl(orderMapper, statusLogMapper, rejectLogMapper,
                 elderProfileMapper, companionProfileMapper, sysUserMapper, orderReadMapper,
@@ -124,7 +133,8 @@ class CompanionAcceptingGateTest {
                 matchingService, new MatchingProperties(), orderCheckinMapper,
                 // ADR-0025 服务 SKU：真实实现 + mock 的 Mapper
                 new org.company.nianglin.service.impl.ServiceSkuServiceImpl(serviceSkuMapper),
-                serviceSkuMapper);
+                orderView,
+                new org.company.nianglin.service.support.sku.ServiceSkuTerms(serviceSkuMapper, 2000));
         // 下单广播用例会调用 create()，先备好 ESCORT
         org.company.nianglin.entity.ServiceSku sku = new org.company.nianglin.entity.ServiceSku();
         sku.setId(1L);
