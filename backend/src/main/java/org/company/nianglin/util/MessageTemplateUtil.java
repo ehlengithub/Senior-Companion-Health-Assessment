@@ -66,6 +66,7 @@ public final class MessageTemplateUtil {
             case ORDER_EXAM_PREP -> "检查准备提醒";
             case HEALTH_CERT_EXPIRING -> "健康证到期提醒";
             case FEEDBACK_HANDLED -> "反馈处理结果";
+            case ELDER_SOS -> "老人紧急求助";
             case SYSTEM_NOTICE -> "系统公告";
         };
     }
@@ -216,6 +217,8 @@ public final class MessageTemplateUtil {
                         : "您的健康证有效期至 %s，到期后将无法接单，请及时更新证件并重新提交资质材料。"
                                 .formatted(expireDate);
             }
+            case ELDER_SOS -> "您正在服务的老人 %s 发起了紧急求助（订单 %s），请立即联系或前往现场协助。".formatted(
+                    value(p, "elderName"), value(p, "orderNo"));
         };
     }
 
@@ -250,9 +253,9 @@ public final class MessageTemplateUtil {
             case ORDER_URGED -> "/companion/order";
             case AUDIT_RESULT -> "/profile/companion";
             case MEDICATION_REMIND -> "/family?elderId=" + bizId;
-            // MEDICATION_MISSED 的 bizId 是 orderId，指向陪诊员侧真实存在的
+            // MEDICATION_MISSED / ELDER_SOS 的 bizId 是 orderId，指向陪诊员侧真实存在的
             // 订单执行路由（routes.js: companion/execute/:id，M5）
-            case MEDICATION_MISSED -> "/companion/execute/" + bizId;
+            case MEDICATION_MISSED, ELDER_SOS -> "/companion/execute/" + bizId;
             case COMPLAINT_SUBMITTED, REVIEW_APPEAL_SUBMITTED, COMPLAINT_TIMEOUT ->
                     "/admin?complaintId=" + bizId;
             // 反馈超时提醒的管理员落点：与投诉同款「后台 + 业务 ID」拼法，

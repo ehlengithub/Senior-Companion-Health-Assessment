@@ -11,16 +11,19 @@ import org.company.nianglin.common.Result;
 import org.company.nianglin.dto.MessageQuery;
 import org.company.nianglin.dto.MessageReadAllDTO;
 import org.company.nianglin.dto.NotificationPreferenceUpdateDTO;
+import org.company.nianglin.service.ElderSosService;
 import org.company.nianglin.service.MessageService;
 import org.company.nianglin.service.sms.NotificationPreferenceService;
 import org.company.nianglin.vo.MessageReadResultVO;
 import org.company.nianglin.vo.MessageVO;
 import org.company.nianglin.vo.NotificationPreferenceVO;
+import org.company.nianglin.vo.SosNotifyVO;
 import org.company.nianglin.vo.UnreadCountVO;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -64,6 +67,7 @@ public class MessageController {
 
     private final MessageService messageService;
     private final NotificationPreferenceService notificationPreferenceService;
+    private final ElderSosService elderSosService;
 
     /* ==================== 查询 ==================== */
 
@@ -142,5 +146,17 @@ public class MessageController {
             @Parameter(description = "消息 ID", example = "50001") @PathVariable("id") Long id) {
         messageService.delete(id);
         return Result.success("已删除", null);
+    }
+
+    /* ==================== 老人一键 SOS ==================== */
+
+    @Operation(summary = "老人一键紧急求助",
+            description = "仅老人可用。向该老人当前处于 IN_SERVICE / ACCEPTED 状态的接单陪诊员"
+                    + "发送 ELDER_SOS 站内信并通过 SSE 实时推送提醒")
+    @PreAuthorize("hasRole('ELDER')")
+    @org.company.nianglin.security.AllowElderWrite("老人发起一键紧急求助通知在途陪诊员，属于安全兜底操作")
+    @PostMapping("/sos")
+    public Result<SosNotifyVO> triggerSos() {
+        return Result.success("已触发紧急求助", elderSosService.triggerSos());
     }
 }

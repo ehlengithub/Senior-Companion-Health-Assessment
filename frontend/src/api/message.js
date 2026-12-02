@@ -41,6 +41,53 @@ export function removeMessage(messageId) {
 }
 
 /**
+ * 老人一键紧急求助（仅 ELDER）。
+ * 向当前处于 IN_SERVICE / ACCEPTED 状态的接单陪诊员发送 ELDER_SOS 站内信并推 SSE。
+ * 出参 `{ notifiedCount, orderNo, triggeredAt }`。
+ */
+export function triggerElderSos() {
+  return request({ url: '/message/sos', method: 'post' })
+}
+
+/**
+ * 陪诊员端全局监听老人一键 SOS 实时推送（复用 /sse/message 的 NEW_MESSAGE 事件）。
+ * 仅在收到 `messageType === 'ELDER_SOS'` 时触发回调。
+ *
+ * @param {(payload: object) => void} onSos
+ * @returns {{ stop: () => void }}
+ */
+export function subscribeSosAlert(onSos) {
+  let source = null
+  let stopped = false
+
+  if (typeof window !== 'undefined' && typeof window.EventSource === 'function') {
+    const token = getToken()
+    if (token) {
+      source = new window.EventSource(`/sse/message?token=${encodeURIComponent(token)}`)
+      source.addEventListener('NEW_MESSAGE', (event) => {
+        if (stopped) return
+        try {
+          const payload = JSON.parse(event.data)
+          if (payload?.messageType === 'ELDER_SOS') {
+            onSos?.(payload)
+          }
+        } catch {
+          // 非业务帧忽略
+        }
+      })
+    }
+  }
+
+  return {
+    stop() {
+      stopped = true
+      source?.close()
+      source = null
+    }
+  }
+}
+
+/**
  * 通知偏好（V4 · P1-3，仅 FAMILY）。
  * 出参 `{ smsMissedEnabled, quietHoursEnabled }`；从未设置过时后端返回两个 true。
  */

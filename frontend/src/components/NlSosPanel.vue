@@ -7,6 +7,7 @@
  * - 完全独立于业务写接口与 localStorage，符合老人账号只读规则与隐私规范。
  */
 import { ref, computed, onBeforeUnmount } from 'vue'
+import { triggerElderSos } from '@/api/message'
 import { createSosAlarm } from '@/utils/sosAudio'
 import { formatLocalDateTime } from '@/utils/visitVoucher'
 
@@ -23,6 +24,10 @@ const audioSupported = ref(true)
 const triggeredAt = ref('')
 const lastResolvedAt = ref('')
 const elapsedSeconds = ref(0)
+/** 后端通知状态：idle | sending | notified | none | failed */
+const notifyStatus = ref('idle')
+const notifiedCount = ref(0)
+const notifiedOrderNo = ref('')
 
 const alarm = createSosAlarm({
   onAudioUnavailable: () => {
@@ -53,6 +58,21 @@ function stopElapsedTimer() {
   }
 }
 
+async function notifyCompanion() {
+  notifyStatus.value = 'sending'
+  notifiedCount.value = 0
+  notifiedOrderNo.value = ''
+  try {
+    const res = await triggerElderSos()
+    const count = Number(res?.notifiedCount ?? 0)
+    notifiedCount.value = count
+    notifiedOrderNo.value = res?.orderNo || ''
+    notifyStatus.value = count > 0 ? 'notified' : 'none'
+  } catch {
+    notifyStatus.value = 'failed'
+  }
+}
+
 function triggerSos() {
   const res = alarm.start()
   audioSupported.value = res.supported
@@ -60,6 +80,7 @@ function triggerSos() {
   triggeredAt.value = formatLocalDateTime(new Date())
   alertActive.value = true
   startElapsedTimer()
+  notifyCompanion()
 }
 
 function toggleMute() {
@@ -101,7 +122,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="sos-card__copy">
         <h3 class="sos-card__title">一键 SOS 紧急求助</h3>
-        <p class="sos-card__desc">跌倒或突发不适时，点击拉响本设备求助铃声</p>
+        <p class="sos-card__desc">跌倒或突发不适时，点击立即响铃并通知当前在途陪诊员</p>
       </div>
     </div>
 
@@ -116,12 +137,11 @@ onBeforeUnmount(() => {
       <span>一键 SOS 紧急呼叫</span>
     </button>
 
-    <!-- 诚实告知边界：本功能只在本机发声，不触达任何人。
-         不得改成「已通知家属 / 已呼叫急救」之类的表述 —— 一期没有对应后端通道
-         （backend 零 emergency 端点），写成那样会让老人在真实跌倒时误以为已有人来。 -->
+    <!-- 诚实告知边界：本功能会本机响铃并向当前在途接单陪诊员发送站内信与实时弹窗提醒，
+         不自动通知家属或外部急救机构。 -->
     <p class="sos-card__note">
-      本铃声仅在本设备发声，<strong>不会自动通知家属或急救机构</strong>；
-      如需外部救援请同时拨打 120。
+      点击后本设备立即响铃，并同步提醒<strong>当前在途接单陪诊员</strong>；
+      不会自动通知家属或急救机构，如需外部救援请同时拨打 120。
     </p>
 
     <p v-if="lastResolvedAt" class="sos-card__history">
@@ -170,6 +190,25 @@ onBeforeUnmount(() => {
             <strong class="sos-modal__meta-val is-num">{{ elapsedText }}</strong>
           </div>
         </div>
+
+        <p
+          class="sos-modal__notify"
+          :class="{
+            'is-ok': notifyStatus === 'notified',
+            'is-warn': notifyStatus === 'none' || notifyStatus === 'failed'
+          }"
+        >
+          <template v-if="notifyStatus === 'sending'">正在向当前在途陪诊员发送紧急提醒…</template>
+          <template v-else-if="notifyStatus === 'notified'">
+            已同步通知在途陪诊员（{{ notifiedCount }} 人<template v-if="notifiedOrderNo"> · 订单 {{ notifiedOrderNo }}</template>）
+          </template>
+          <template v-else-if="notifyStatus === 'none'">
+            当前暂无在途陪诊订单，仅本设备持续响铃，请直接联系家属或拨打 120
+          </template>
+          <template v-else-if="notifyStatus === 'failed'">
+            陪诊员提醒发送失败，本设备持续响铃中，请直接联系家属或拨打 120
+          </template>
+        </p>
 
         <div class="sos-modal__actions">
           <button
@@ -405,6 +444,30 @@ onBeforeUnmount(() => {
     font-size: var(--nl-font-body);
     font-weight: 700;
     color: var(--nl-text-1);
+  }
+
+  &__notify {
+    width: 100%;
+    margin: 0;
+    padding: var(--nl-space-2) var(--nl-space-3);
+    font-size: var(--nl-font-caption);
+    line-height: var(--nl-lh-caption);
+    color: var(--nl-text-2);
+    background: var(--nl-bg-sunken);
+    border: 1px solid var(--nl-border);
+    border-radius: var(--nl-radius-sm);
+
+    &.is-ok {
+      color: var(--nl-success-text);
+      background: var(--nl-success-bg);
+      border-color: var(--nl-success);
+    }
+
+    &.is-warn {
+      color: var(--nl-warning-text);
+      background: var(--nl-warning-bg);
+      border-color: var(--nl-warning);
+    }
   }
 
   &__actions {

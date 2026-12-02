@@ -75,6 +75,7 @@ const unreadCount = computed(() => messages.value.filter((m) => !m.isRead).lengt
 let polling = null
 
 function toneOf(type = '') {
+  if (type === 'ELDER_SOS') return 'danger'
   if (type.startsWith('ORDER')) return 'primary'
   if (type.startsWith('AUDIT')) return 'success'
   if (type.startsWith('MEDICATION') || type.startsWith('MISSED')) return 'danger'

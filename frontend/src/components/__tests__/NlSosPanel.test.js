@@ -1,6 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
 import NlSosPanel from '@/components/NlSosPanel.vue'
+
+vi.mock('@/api/message', () => ({
+  triggerElderSos: vi.fn()
+}))
+
+import { triggerElderSos } from '@/api/message'
 
 describe('NlSosPanel 一键 SOS 紧急求助组件', () => {
   let originalAudioContext
@@ -8,6 +14,12 @@ describe('NlSosPanel 一键 SOS 紧急求助组件', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     originalAudioContext = window.AudioContext
+    triggerElderSos.mockReset()
+    triggerElderSos.mockResolvedValue({
+      notifiedCount: 1,
+      orderNo: 'NL202612020001',
+      triggeredAt: '2026-12-02 16:50:00'
+    })
   })
 
   afterEach(() => {
@@ -67,25 +79,21 @@ describe('NlSosPanel 一键 SOS 紧急求助组件', () => {
     }
   }
 
-  it('支持音频时点击 SOS 响铃、显示本地时间与计时器，并可暂停/恢复/解除', async () => {
+  it('支持音频时点击 SOS 响铃、调用后端通知在途陪诊员并可暂停/恢复/解除', async () => {
     installMockAudioContext()
     const wrapper = mountPanel()
 
     expect(wrapper.find('.el-dialog-stub').exists()).toBe(false)
 
-    // 诚实告知边界：本铃声只在本设备发声，不能写成「已通知家属 / 已呼叫急救」
-    // （一期没有对应后端通道，写错会让老人在真实跌倒时误以为已有人来）
-    const note = wrapper.find('.sos-card__note')
-    expect(note.exists()).toBe(true)
-    expect(note.text()).toContain('仅在本设备发声')
-    expect(note.text()).toContain('不会自动通知家属或急救机构')
-
     await wrapper.find('.sos-card__trigger').trigger('click')
+    await flushPromises()
+
+    expect(triggerElderSos).toHaveBeenCalledTimes(1)
     expect(wrapper.find('.el-dialog-stub').exists()).toBe(true)
     expect(wrapper.text()).toContain('紧急求助铃声提醒中')
     expect(wrapper.text()).toContain('张奶奶')
+    expect(wrapper.text()).toContain('已同步通知在途陪诊员（1 人 · 订单 NL202612020001）')
 
-    // 触发时间不含 T/Z
     const metaVals = wrapper.findAll('.sos-modal__meta-val')
     expect(metaVals[0].text()).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
     expect(metaVals[0].text()).not.toContain('T')
@@ -94,21 +102,34 @@ describe('NlSosPanel 一键 SOS 紧急求助组件', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.text()).toContain('00:03')
 
-    // 暂停铃声
     await wrapper.find('.sos-modal__btn--mute').trigger('click')
     expect(wrapper.text()).toContain('恢复铃声提醒')
 
-    // 恢复铃声
     await wrapper.find('.sos-modal__btn--mute').trigger('click')
     expect(wrapper.text()).toContain('暂停铃声')
 
-    // 解除求助
     await wrapper.find('.sos-modal__btn--safe').trigger('click')
     expect(wrapper.find('.el-dialog-stub').exists()).toBe(false)
     expect(wrapper.text()).toContain('确认安全并解除')
-    expect(wrapper.find('.sos-card__history .is-num').text()).toMatch(
-      /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/
-    )
+
+    wrapper.unmount()
+  })
+
+  it('无在途陪诊订单与接口失败时诚实提示仅本设备响铃', async () => {
+    installMockAudioContext()
+    triggerElderSos.mockResolvedValueOnce({ notifiedCount: 0, orderNo: null })
+
+    const wrapper = mountPanel()
+    await wrapper.find('.sos-card__trigger').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('当前暂无在途陪诊订单')
+
+    await wrapper.find('.sos-modal__btn--safe').trigger('click')
+
+    triggerElderSos.mockRejectedValueOnce(new Error('network'))
+    await wrapper.find('.sos-card__trigger').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('陪诊员提醒发送失败')
 
     wrapper.unmount()
   })
@@ -119,6 +140,7 @@ describe('NlSosPanel 一键 SOS 紧急求助组件', () => {
 
     const wrapper = mountPanel()
     await wrapper.find('.sos-card__trigger').trigger('click')
+    await flushPromises()
 
     expect(wrapper.find('.sos-modal__btn--mute').exists()).toBe(false)
     expect(wrapper.text()).toContain('当前设备不支持自动发声，已开启全屏紧急提醒')

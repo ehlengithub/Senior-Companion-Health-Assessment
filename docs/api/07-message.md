@@ -510,3 +510,4 @@ dedup_key = "medication-missed:" + taskId + ":" + level + ":" + userId + ":" + y
 | v1.4.0 | 2026-11-14 | V5 · C1：新增 `HEALTH_CERT_EXPIRING` 健康证到期提醒类型（本人 + 全部管理员，`linkUrl` 指向 `/profile/companion`，幂等键 `cert:expire:remind:{profileId}:{expireDate}`） | — |
 | v1.5.0 | 2026-11-14 | V5 · A2：新增 `MEDICATION_ESCALATED` 漏服三级升级 L3 类型（接收人=全部管理员，仅站内信，`linkUrl=null` 无落地页）；漏服触达口径改为三级阶梯（详见 05 §2.1）。V5 · A3：§9.3 `dedup_key` 插入 `level` 段（旧键按 L1 计），日上限改为按「收件人 + 级别」独立计数（不开新列，级别从键解析） | — |
 | v1.6.0 | 2026-11-14 | V5 · B：新增 `ORDER_EXAM_PREP` 检查准备提醒类型（接收人=下单家属 + 就诊老人本人，**每小时**扫描明天订单、NX 幂等键 `exam-prep:remind:{orderId}:{visitDate}` TTL 48h、发送失败释放键可补发，`linkUrl` → `/family/order/{id}`，文案按 audience 分流） | — |
+| v1.7.0 | 2026-12-02 | 新增 `ELDER_SOS` 老人紧急求助类型与 `POST /api/message/sos` 接口（仅 `ELDER`，`@AllowElderWrite` 放行）：复用站内信与 `/sse/message` 实时推送通知该老人当前 `IN_SERVICE` / `ACCEPTED` 订单的接单陪诊员，`linkUrl` → `/companion/execute/{orderId}`，SSE 负载补充 `bizId` 与 `linkUrl` | — |

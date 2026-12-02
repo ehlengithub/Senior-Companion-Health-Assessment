@@ -395,11 +395,13 @@ public class MessageServiceImpl implements MessageService {
     /** 新消息推给收件人的 SSE 通道；失败不影响已经被 {@code @Transactional} 保护的主流程 */
     private void pushNewMessage(Long receiverId, InternalMessage row) {
         try {
-            Map<String, Object> data = new HashMap<>(6);
+            Map<String, Object> data = new HashMap<>(8);
             data.put("messageId", row.getId());
             data.put("messageType", row.getType());
             data.put("title", row.getTitle());
             data.put("content", row.getContent());
+            data.put("bizId", row.getBizId());
+            data.put("linkUrl", row.getLinkUrl());
             data.put("unreadCount", currentUnreadTotal(receiverId));
             sseHub.push(receiverId, MessageSseHub.EVENT_NEW_MESSAGE, data);
         } catch (Exception e) {

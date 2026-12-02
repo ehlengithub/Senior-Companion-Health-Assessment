@@ -157,6 +157,11 @@ public enum MessageType {
      * 过敏感词 + 医疗红线两套词表（平台产出口径）。</p>
      */
     FEEDBACK_HANDLED("反馈处理结果", MessageBizType.FEEDBACK),
+    /**
+     * 老人一键紧急求助：发给该老人当前处于 {@code IN_SERVICE} / {@code ACCEPTED} 状态的接单陪诊员，
+     * {@code bizId=orderId}，点击直达陪诊员订单执行页。
+     */
+    ELDER_SOS("老人紧急求助", MessageBizType.ORDER),
     SYSTEM_NOTICE("系统公告", MessageBizType.SYSTEM),
     ;
 

@@ -1,4 +1,5 @@
 <script setup>
+import NlCompanionSosListener from '@/components/NlCompanionSosListener.vue'
 /**
  * MobileLayout · 移动形态顶层布局（docs/design/design.md §4 骨架 · 390×844）
  *
@@ -54,6 +55,7 @@ function cacheKey(route) {
         <component :is="Component" :key="cacheKey(route)" />
       </keep-alive>
     </router-view>
+    <NlCompanionSosListener />
   </div>
 </template>
 

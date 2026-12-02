@@ -30,6 +30,7 @@ export { default as NlAdminTable } from './NlAdminTable.vue'
 export { default as NlAuthBrand } from './NlAuthBrand.vue'
 export { default as NlVisitVoucherDialog } from './NlVisitVoucherDialog.vue'
 export { default as NlSosPanel } from './NlSosPanel.vue'
+export { default as NlCompanionSosListener } from './NlCompanionSosListener.vue'
 // ⚠️ 下面两个是**死组件**（0 引用，仅此处导出）：不要在新页面里用。
 //    删除属红线操作，需单独授权 —— 见 docs/plan/ui-rework.md「范围外 · 死代码清理」。
 export { default as PagePlaceholder } from './PagePlaceholder.vue'
