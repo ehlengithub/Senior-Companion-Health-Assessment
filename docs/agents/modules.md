@@ -35,6 +35,8 @@
 | `UserNameResolver` | 「这个 userId 该显示成什么名字」 | 操作人 / 参与方显示名的取值优先级（陪诊员优先用资质档案 `real_name`） | —（M7 引入） |
 | `FulfillmentRiskEvaluator` | 「这单该不该升级履约风险」 | 纯函数的升级判定 | [0012](../adr/0012-fulfillment-risk-not-order-status.md) |
 | `medication/ReminderLevelPolicy` | 「漏服提醒升到第几级」 | 三级触达的阈值 | —（M6 引入） |
+| `matching/**`（含 `AffinityMatchRule`） | 「这对 (订单, 陪诊员) 该得多少分」 | 六维得分的计算、`reasons` / `mismatches` / `notes` 三段归属、「熟识度」四档取值与「事实封顶 0.5」的比例 | [0016](../adr/0016-matching-structured-and-explainable.md) · [0026](../adr/0026-favorite-companion-affinity.md) |
+| `FavoriteCompanionService` | 「这家人把谁收藏了」 | 收藏上限、`PRIMARY` 唯一性与自动降级、失效收藏的可用性标注 | [0026](../adr/0026-favorite-companion-affinity.md) |
 
 ### 常量／口径（非 support 包，但同类）
 

@@ -111,4 +111,76 @@ public interface MatchingMapper {
             """)
     List<Map<String, Object>> selectInFlightOrders(@Param("companionIds") Collection<Long> companionIds);
 
+    /**
+     * 批量取「家属为这些老人给该陪诊员设的收藏等级」（V3.9 · 熟识度维度的数据源之一）。
+     *
+     * <p>名字里的 {@code familyId} 不是冗余：收藏表的主键是
+     * {@code (family_id, elder_id, companion_id)} 三元组，同一位老人若换过家属绑定，
+     * 两位家属各自的名单是两份。所以必须按「当前下单家属」取，
+     * 而不是只按老人取 —— 否则 A 家属的收藏会影响到 B 家属的候选排序。</p>
+     *
+     * <p><b>{@code elderIds} 是集合而不是单值</b>（V3.9 评审 P1 修正）：
+     * 大厅方向一个陪诊员对着 N 个订单、N 个老人，逐单查就是 N+1。
+     * 一次把该家属名下这批老人的收藏全取回来，循环里只查内存 Map。</p>
+     *
+     * @param familyId     下单家属的用户 ID
+     * @param elderIds     这批订单牵涉的老人档案 ID 集合
+     * @param companionIds 陪诊员 ID 集合
+     * @return 每行形如 {@code {elderId: 401, companionId: 301, level: PRIMARY}}
+     */
+    @Select("""
+            <script>
+            SELECT elder_id AS elderId, companion_id AS companionId, level
+            FROM family_elder_favorite_companion
+            WHERE family_id = #{familyId}
+              AND elder_id IN
+            <foreach collection="elderIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+              AND companion_id IN
+            <foreach collection="companionIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+    List<Map<String, Object>> selectFavoriteLevels(@Param("familyId") Long familyId,
+                                                   @Param("elderIds") Collection<Long> elderIds,
+                                                   @Param("companionIds") Collection<Long> companionIds);
+
+    /**
+     * 批量取「这些陪诊员各服务过某老人几单」（V3.9 · 熟识度维度的另一半数据源）。
+     *
+     * <h3>三条口径，与 {@link #selectDepartmentOrderCounts} 同构但不完全相同</h3>
+     *
+     * <ol>
+     *   <li><b>「已完成」= {@code COMPLETED} + {@code REVIEWED}</b> —— 同口径；</li>
+     *   <li><b>额外排除 {@code arbitrate_flag = 1}</b> —— 与科室单数不同的一步。
+     *       仲裁判陪诊员有责的单如果也算「服务过」，系统就是在拿一次失败服务给他加分，
+     *       而家属看到「服务过该老人 3 单」却发现其中两单是纠纷时，
+     *       这个理由就成了谎言；</li>
+     *   <li>{@code elder_id} 不是可选项：这一维回答的正是「对本老人熟不熟」。</li>
+     * </ol>
+     *
+     * <p>只返回 {@code cnt > 0} 的行；调用方用 {@code getOrDefault(elderId, 0)} 兜底。</p>
+     *
+     * <p><b>{@code elderIds} 是集合而不是单值</b>（V3.9 评审 P1 修正）：
+     * 大厅方向一个陪诊员对着 N 个订单、N 个老人，逐单查就是 N+1。</p>
+     *
+     * @param elderIds     这批订单牵涉的老人档案 ID 集合
+     * @param companionIds 陪诊员 ID 集合
+     * @return 每行形如 {@code {elderId: 401, companionId: 301, cnt: 4}}
+     */
+    @Select("""
+            <script>
+            SELECT elder_id AS elderId, companion_id AS companionId, COUNT(*) AS cnt
+            FROM companion_order
+            WHERE deleted = 0 AND elder_id IN
+            <foreach collection="elderIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+              AND companion_id IN
+            <foreach collection="companionIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+              AND status IN ('COMPLETED', 'REVIEWED')
+              AND (arbitrate_flag IS NULL OR arbitrate_flag &lt;&gt; 1)
+            GROUP BY elder_id, companion_id
+            ORDER BY elder_id, companion_id
+            </script>
+            """)
+    List<Map<String, Object>> selectElderOrderCounts(@Param("elderIds") Collection<Long> elderIds,
+                                                    @Param("companionIds") Collection<Long> companionIds);
+
 }

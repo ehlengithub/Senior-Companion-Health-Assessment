@@ -23,6 +23,10 @@ const listOrderHallMock = vi.fn()
 const acceptOrderMock = vi.fn()
 const getOrderMock = vi.fn()
 const recommendCompanionsMock = vi.fn()
+/* V3.9：常用陪诊员收藏（订单详情页的收藏开关） */
+const listFavoriteCompanionsMock = vi.fn()
+const addFavoriteCompanionMock = vi.fn()
+const removeFavoriteCompanionMock = vi.fn()
 
 vi.mock('@/api/order', () => ({
   listOrderHall: (...a) => listOrderHallMock(...a),
@@ -41,7 +45,11 @@ vi.mock('@/api/order', () => ({
 vi.mock('@/api/user', () => ({
   getMyCompanionApplication: () => Promise.resolve({ auditStatus: 'APPROVED' }),
   getCompanionProfile: () => Promise.resolve({ workStatus: 'AVAILABLE' }),
-  updateCompanionWorkStatus: () => Promise.resolve({ workStatus: 'AVAILABLE' })
+  updateCompanionWorkStatus: () => Promise.resolve({ workStatus: 'AVAILABLE' }),
+  // V3.9 常用陪诊员：订单详情页要拉一次收藏名单（只用来点亮按钮）
+  listFavoriteCompanions: (...a) => listFavoriteCompanionsMock(...a),
+  addFavoriteCompanion: (...a) => addFavoriteCompanionMock(...a),
+  removeFavoriteCompanion: (...a) => removeFavoriteCompanionMock(...a)
 }))
 
 vi.mock('@/api/execution', () => ({
@@ -148,6 +156,15 @@ const ElTimePickerStub = {
   template: '<input class="el-time-picker-stub" :value="modelValue" />'
 }
 
+/* V3.9「只看常用」筛选用到 el-checkbox；桩成原生 checkbox，双向绑定要能透传 */
+const ElCheckboxStub = {
+  props: ['modelValue'],
+  emits: ['update:modelValue'],
+  template:
+    '<label class="el-checkbox-stub"><input type="checkbox" :checked="modelValue" ' +
+    '@change="$emit(\'update:modelValue\', $event.target.checked)" /><slot /></label>'
+}
+
 const GLOBAL_STUBS = {
   ElButton: ElButtonStub,
   'el-button': ElButtonStub,
@@ -162,7 +179,9 @@ const GLOBAL_STUBS = {
   ElInput: ElInputStub,
   'el-input': ElInputStub,
   ElTimePicker: ElTimePickerStub,
-  'el-time-picker': ElTimePickerStub
+  'el-time-picker': ElTimePickerStub,
+  ElCheckbox: ElCheckboxStub,
+  'el-checkbox': ElCheckboxStub
 }
 
 /* ---------------- 夹具 ---------------- */
@@ -183,6 +202,7 @@ const ORDER_PENDING = {
   orderNo: 'NL20261020001',
   status: 'PENDING',
   statusLabel: '待接单',
+  elderId: 401,
   createTime: '2026-10-20 09:00:00',
   visitTime: '2026-10-22 08:30:00',
   hospital: '海南省人民医院',
@@ -207,7 +227,8 @@ const CANDIDATES = {
       distanceScore: 0,
       skillScore: 60,
       ratingScore: 96,
-      reasons: ['同服务区域', '就诊时间在可服务时段内', '服务过该科室 12 单'],
+      affinityScore: 100,
+      reasons: ['同服务区域', '就诊时间在可服务时段内', '服务过该科室 12 单', '您为该老人指定的专属陪诊员'],
       notes: ['未填写坐标，距离维度记 0']
     }
   ]
@@ -238,6 +259,9 @@ describe('大厅排序选择器 · 选项与透传', () => {
     acceptOrderMock.mockReset()
     getOrderMock.mockReset().mockResolvedValue(ORDER_PENDING)
     recommendCompanionsMock.mockReset().mockResolvedValue(CANDIDATES)
+    listFavoriteCompanionsMock.mockReset().mockResolvedValue([])
+    addFavoriteCompanionMock.mockReset().mockResolvedValue([])
+    removeFavoriteCompanionMock.mockReset().mockResolvedValue([])
   })
 
   it('渲染三个排序选项：推荐 / 距离最近 / 时间匹配', async () => {
@@ -319,6 +343,9 @@ describe('候选展示 · 正常路径', () => {
     listOrderHallMock.mockReset().mockResolvedValue(HALL_PAGE)
     getOrderMock.mockReset().mockResolvedValue(ORDER_PENDING)
     recommendCompanionsMock.mockReset().mockResolvedValue(CANDIDATES)
+    listFavoriteCompanionsMock.mockReset().mockResolvedValue([])
+    addFavoriteCompanionMock.mockReset().mockResolvedValue([])
+    removeFavoriteCompanionMock.mockReset().mockResolvedValue([])
   })
 
   it('渲染脱敏姓名 / 加权总分 / 五个维度得分 / 理由 / 降级说明', async () => {
@@ -332,9 +359,96 @@ describe('候选展示 · 正常路径', () => {
     expect(text).toContain('距离 0')
     expect(text).toContain('服务 60')
     expect(text).toContain('评分 96')
+    expect(text).toContain('熟识 100')
     expect(text).toContain('同服务区域')
     expect(text).toContain('服务过该科室 12 单')
     expect(text).toContain('未填写坐标，距离维度记 0')
+  })
+
+  it('V3.9 熟识度：六个维度都会渲染，得分全部取后端值', async () => {
+    const wrapper = await mountOrderDetail()
+    const dims = wrapper.findAll('.cand__dim').map((d) => d.text())
+    expect(dims).toEqual(['区域 100', '时间 100', '距离 0', '服务 60', '评分 96', '熟识 100'])
+  })
+
+  it('V3.9 收藏开关：已收藏的显示「已收藏 · 取消」，未收藏的显示「收藏为常用」', async () => {
+    listFavoriteCompanionsMock.mockResolvedValue([
+      { companionId: 301, companionName: '李*军', level: 'PRIMARY', available: true }
+    ])
+    const wrapper = await mountOrderDetail()
+    const ops = wrapper.findAll('.cand__ops')
+    expect(ops.length).toBe(1)
+    expect(ops[0].text()).toContain('已收藏 · 取消')
+  })
+
+  it('V3.9 收藏开关：点击收藏会调 addFavoriteCompanion 并重新拉候选（不本地改分）', async () => {
+    listFavoriteCompanionsMock.mockResolvedValue([])
+    addFavoriteCompanionMock.mockResolvedValue([
+      { companionId: 301, companionName: '李*军', level: 'FAVORITE', available: true }
+    ])
+    recommendCompanionsMock.mockClear()
+    const wrapper = await mountOrderDetail()
+    const btn = wrapper.find('.cand__ops button')
+    expect(btn.text()).toContain('收藏为常用')
+
+    await btn.trigger('click')
+    await flushPromises()
+
+    expect(addFavoriteCompanionMock).toHaveBeenCalledWith(401, { companionId: 301 })
+    // 收藏会改变熟识度 → 总分与排序都会变，分数真源在后端，必须重新拉
+    expect(recommendCompanionsMock).toHaveBeenCalled()
+  })
+
+  it('V3.9 只看常用：筛选开关只在有收藏时出现', async () => {
+    listFavoriteCompanionsMock.mockResolvedValue([])
+    const wrapper = await mountOrderDetail()
+    expect(wrapper.find('.cand-filter').exists()).toBe(false)
+  })
+
+  it('V3.9 只看常用：勾上后真的把未收藏的候选筛掉', async () => {
+    // 候选里有 301（已收藏）与 302（未收藏）两位
+    recommendCompanionsMock.mockResolvedValue({
+      orderId: 1001,
+      total: 2,
+      candidates: [
+        CANDIDATES.candidates[0],
+        { ...CANDIDATES.candidates[0], companionId: 302, companionName: '王*健' }
+      ]
+    })
+    listFavoriteCompanionsMock.mockResolvedValue([
+      { companionId: 301, companionName: '李*军', level: 'PRIMARY', available: true }
+    ])
+    const wrapper = await mountOrderDetail()
+    expect(wrapper.findAll('.cand__item').length).toBe(2)
+
+    // 勾上「只看我的常用陪诊员」
+    await wrapper.find('.cand-filter input[type="checkbox"]').setValue(true)
+    await flushPromises()
+
+    const items = wrapper.findAll('.cand__item')
+    expect(items.length).toBe(1)
+    expect(items[0].text()).toContain('李*军')
+    expect(wrapper.text()).not.toContain('王*健')
+  })
+
+  it('V3.9 只看常用筛选后一条不剩时，空态给「查看全部候选」而不是死路', async () => {
+    recommendCompanionsMock.mockResolvedValue({
+      orderId: 1001,
+      total: 1,
+      candidates: [{ ...CANDIDATES.candidates[0], companionId: 302 }]
+    })
+    // 收藏的是另一个人（301），此人不在候选里
+    listFavoriteCompanionsMock.mockResolvedValue([
+      { companionId: 301, companionName: '李*军', level: 'FAVORITE', available: true }
+    ])
+    const wrapper = await mountOrderDetail()
+    await wrapper.find('.cand-filter input[type="checkbox"]').setValue(true)
+    await flushPromises()
+
+    expect(wrapper.findAll('.cand__item').length).toBe(0)
+    expect(wrapper.text()).toContain('暂未出现在候选中')
+    // interaction-checklist §4.4：空态必须有下一步
+    expect(wrapper.text()).toContain('查看全部候选')
   })
 
   it('明确标注推荐不等于接单', async () => {
@@ -429,6 +543,9 @@ describe('候选展示 · 不暗示自动派单', () => {
     listOrderHallMock.mockReset().mockResolvedValue(HALL_PAGE)
     getOrderMock.mockReset().mockResolvedValue(ORDER_PENDING)
     recommendCompanionsMock.mockReset().mockResolvedValue(CANDIDATES)
+    listFavoriteCompanionsMock.mockReset().mockResolvedValue([])
+    addFavoriteCompanionMock.mockReset().mockResolvedValue([])
+    removeFavoriteCompanionMock.mockReset().mockResolvedValue([])
   })
 
   const FORBIDDEN = ['已指派', '已分配', '自动派单', '已为您指派', '系统已分配']

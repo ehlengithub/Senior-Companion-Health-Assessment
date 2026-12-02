@@ -192,13 +192,15 @@ class MatchingServiceTest {
         OrderRecommendVO result = service.recommendCompanions(order(), 10);
 
         CompanionMatchVO candidate = result.getCandidates().get(0);
-        // 0.30×100 + 0.25×100 + 0.20×100 + 0.15×60 + 0.10×96 = 93.6 → 94
+        // 六维（V3.9）：0.30×100 + 0.25×100 + 0.20×100 + 0.10×60 + 0.05×96 + 0.10×0 = 85.8 → 86
+        //（熟识度 0：未收藏且未服务过本老人 —— 夹具没造收藏关系）
         assertEquals(100, candidate.getRegionScore());
         assertEquals(100, candidate.getTimeScore());
         assertEquals(100, candidate.getDistanceScore());
         assertEquals(60, candidate.getSkillScore());
         assertEquals(96, candidate.getRatingScore());
-        assertEquals(94, candidate.getTotalScore(), "加权总分 = 93.6，四舍五入到 94");
+        assertEquals(0, candidate.getAffinityScore(), "未收藏且未服务过 → 熟识度 0");
+        assertEquals(86, candidate.getTotalScore(), "加权总分 = 85.8，四舍五入到 86");
     }
 
     @Test
@@ -299,11 +301,11 @@ class MatchingServiceTest {
     @DisplayName("排序：总分降序（距离维度把候选拉开差距）")
     void shouldSortByTotalScoreDescending() {
         stubCandidates(
-                // 有坐标且与订单同点 → 距离 1.0 → 总分 94
+                // 有坐标且与订单同点 → 距离 1.0 → 总分 80
                 row(301L, "李建军").regionCode("HAIKOU_MEILAN")
                         .availableTime("周一至周五 08:00-18:00")
                         .longitude(LON).latitude(LAT).score(new BigDecimal("4.80")),
-                // 无坐标 → 距离降级 0 → 总分 63
+                // 无坐标 → 距离降级 0 → 总分 59
                 row(302L, "王秀兰").regionCode("HAIKOU_MEILAN")
                         .availableTime("周一至周五 08:00-18:00").score(new BigDecimal("4.00")));
         OrderRecommendVO result = service.recommendCompanions(order(), 10);
@@ -311,10 +313,10 @@ class MatchingServiceTest {
         assertEquals(2, result.getTotal());
         assertEquals(301L, result.getCandidates().get(0).getCompanionId().longValue(),
                 "同点的人分数更高，应排前面");
-        // 0.30×100 + 0.25×100 + 0.20×100 + 0.15×0 + 0.10×96 = 84.6 → 85
-        assertEquals(85, result.getCandidates().get(0).getTotalScore());
-        // 0.30×100 + 0.25×100 + 0.20×0 + 0.15×0 + 0.10×80 = 63
-        assertEquals(63, result.getCandidates().get(1).getTotalScore());
+        // 六维（V3.9）：0.30×100 + 0.25×100 + 0.20×100 + 0.10×0 + 0.05×96 + 0.10×0 = 79.8 → 80
+        assertEquals(80, result.getCandidates().get(0).getTotalScore());
+        // 0.30×100 + 0.25×100 + 0.20×0 + 0.10×0 + 0.05×80 + 0.10×0 = 59
+        assertEquals(59, result.getCandidates().get(1).getTotalScore());
     }
 
     @Test
@@ -349,6 +351,11 @@ class MatchingServiceTest {
         given(matchingMapper.selectSlots(any())).willReturn(List.of());
         given(matchingMapper.selectDepartmentOrderCounts(any())).willReturn(List.of());
         given(matchingMapper.selectInFlightOrders(any())).willReturn(List.of());
+        // V3.9 熟识度两个新查询：默认「未收藏 + 从没服务过本老人」
+        // （Mockito 对未桩的 List 返 null，不桩会让 loader 直接 NPE）
+        // 签名是 (familyId, elderIds, companionIds) 与 (elderIds, companionIds)
+        given(matchingMapper.selectFavoriteLevels(any(), any(), any())).willReturn(List.of());
+        given(matchingMapper.selectElderOrderCounts(any(), any())).willReturn(List.of());
     }
 
     /** 订单夹具：区域码 / 地址 / 就诊时间 / 坐标 / 科室全部固定，便于逐条算清分值 */

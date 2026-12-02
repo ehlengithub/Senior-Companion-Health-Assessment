@@ -39,6 +39,9 @@
 | `companion_profile` | `idx_order_count` | 普通 | `order_count` | 按接单量排序（榜单） |
 | `companion_available_slot` | `idx_companion_weekday` | 普通 | `companion_id`, `weekday`, `deleted` | 支撑业务查询条件 |
 | `companion_available_slot` | `idx_companion_id` | 普通 | `companion_id` | 查某陪诊员的全部相关记录 |
+| `family_elder_favorite_companion` | `uk_family_elder_companion` | 唯一 | `family_id`, `elder_id`, `companion_id` | 支撑业务查询条件 |
+| `family_elder_favorite_companion` | `idx_elder_level` | 普通 | `elder_id`, `level` | 支撑业务查询条件 |
+| `family_elder_favorite_companion` | `idx_elder_companion` | 普通 | `elder_id`, `companion_id` | 支撑业务查询条件 |
 | `service_sku` | `uk_sku_code` | 唯一 | `sku_code` | 支撑业务查询条件 |
 | `service_sku` | `idx_status_sort` | 普通 | `status`, `sort_no` | 支撑业务查询条件 |
 | `companion_order` | `uk_order_no` | 唯一 | `order_no` | 订单号唯一 + 按订单号查询 |

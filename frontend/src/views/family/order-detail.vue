@@ -42,6 +42,7 @@ import {
   getOrder, getOrderTimeline, getOrderFulfillment, cancelOrder, urgeOrder, recommendCompanions
 } from '@/api/order'
 import { listCheckins, getTrack, getLocation, connectProgressSocket } from '@/api/execution'
+import { listFavoriteCompanions, addFavoriteCompanion, removeFavoriteCompanion } from '@/api/user'
 import { getReviewByOrder } from '@/api/review'
 import { buildDraftFromOrder } from '@/api/medication'
 import { listExamPrep } from '@/api/examPrep'
@@ -164,14 +165,84 @@ const recommendError = ref(false)
 const recommendTotal = ref(0)
 const candidates = ref([])
 
-/** 五个维度的展示名；得分全部由后端给出，前端只做「字段 → 标签」映射，不参与任何计算 */
+/**
+ * 五个维度 + 熟识度的展示名；得分全部由后端给出，
+ * 前端只做「字段 → 标签」映射，不参与任何计算。
+ *
+ * V3.9 新增「熟识」：指定为专属 100 / 收藏为常用 70 / 服务过该老人 N 单。
+ * 它是**推荐优先级**，不是「已派人」—— 后续文案红线同 ADR-0016 决策 4。
+ */
 const SCORE_DIMS = [
   { key: 'regionScore', label: '区域' },
   { key: 'timeScore', label: '时间' },
   { key: 'distanceScore', label: '距离' },
   { key: 'skillScore', label: '服务' },
-  { key: 'ratingScore', label: '评分' }
+  { key: 'ratingScore', label: '评分' },
+  { key: 'affinityScore', label: '熟识' }
 ]
+
+/* ---------------- 常用陪诊员收藏（V3.9） ---------------- */
+
+/*
+ * 两个状态必须分开存：
+ *   · favoriteIds —— 「我已经收藏了谁」，来自 family_elder/{elderId}/favorite-companions；
+ *   · onlyFavorite —— 仅前端筛选开关，不发请求（候选已一次性拉回，再发一次纯属浪费）。
+ *
+ * 收藏只影响**推荐排序**（后端熟识度维度），不产生任何订单归属变更。
+ * 「收藏」按钮是把人加入名单，不是「派给他」—— 按钮文案与提示都不得暗示派单。
+ */
+const favoriteIds = ref([])
+const onlyFavorite = ref(false)
+/** 正在收藏 / 取消的那一位（按钮 loading 三态） */
+const favoriteBusyId = ref(null)
+
+const shownCandidates = computed(() =>
+  onlyFavorite.value
+    ? candidates.value.filter((c) => favoriteIds.value.includes(c.companionId))
+    : candidates.value
+)
+
+async function loadFavorites() {
+  const elderId = order.value?.elderId
+  if (!elderId) {
+    favoriteIds.value = []
+    return
+  }
+  try {
+    const data = await listFavoriteCompanions(elderId)
+    favoriteIds.value = (Array.isArray(data) ? data : []).map((c) => c.companionId)
+  } catch {
+    // 收藏状态拿不到不该阻断候选展示：退化为「全部未收藏」，用户仍能看推荐
+    favoriteIds.value = []
+  }
+}
+
+/** 候选卡上的收藏开关：已收藏则取消，未收藏则收藏（默认 FAVORITE，不自动设专属） */
+async function toggleFavorite(candidate) {
+  const elderId = order.value?.elderId
+  if (!elderId || favoriteBusyId.value) return
+  const isFav = favoriteIds.value.includes(candidate.companionId)
+  favoriteBusyId.value = candidate.companionId
+  try {
+    const data = isFav
+      ? await removeFavoriteCompanion(elderId, candidate.companionId)
+      : await addFavoriteCompanion(elderId, { companionId: candidate.companionId })
+    favoriteIds.value = (Array.isArray(data) ? data : []).map((c) => c.companionId)
+    ElMessage.success(isFav ? '已取消收藏' : '已加入常用陪诊员')
+    // 收藏变化会改变熟识度得分 → 总分与排序都会变，必须重新拉候选。
+    // 不本地改分：分数真源在后端，前端自己加 10 分就是第二份口径。
+    await loadCandidates()
+  } catch (e) {
+    // 拦截器已统一弹过后端的 message（utils/request.js:113），这里**不再重复弹**。
+    // 仅为 2014（上限）补一句可行动的提示：拦截器只报「已达上限」，
+    // 家属需要知道「该怎么做」—— 先去取消一位。
+    if (e?.code === 2014) {
+      ElMessage.warning('请先在「我的常用陪诊员」里取消一位，再收藏新的')
+    }
+  } finally {
+    favoriteBusyId.value = null
+  }
+}
 
 async function loadCandidates() {
   // 只有「待接单」才需要候选推荐；其它状态下清空即可（模板也不会渲染这一块）
@@ -286,6 +357,9 @@ async function loadAll() {
   // 候选推荐依赖详情里的订单状态（只有「待接单」才需要），
   // 故放在详情之后单独拉；它失败只降级候选区，不牵连页面其余部分。
   await loadCandidates()
+  // 收藏 ids 在候选之后拉：候选渲染时为「未收藏」，收藏回来后再把按钮点亮。
+  // 两个请求互不依赖，失败也互不牵连（收藏拿不到只是按钮显示不对）。
+  await loadFavorites()
 
   // 实时位置（ADR-0022）：接单后才有意义；失败只降级地图卡，不影响页面其余部分。
   //
@@ -792,8 +866,24 @@ onBeforeUnmount(() => {
         />
 
         <template v-else>
-          <ul class="cand">
-            <li v-for="c in candidates" :key="c.companionId" class="cand__item">
+          <!-- 只看常用（V3.9）：纯前端筛选，不重发请求 —— 候选已一次性拉回。
+               仅在确实有收藏时显示，否则这个开关永远筛出空列表。 -->
+          <div v-if="favoriteIds.length" class="cand-filter">
+            <el-checkbox v-model="onlyFavorite" size="small">只看我的常用陪诊员</el-checkbox>
+            <span class="nl-caption nl-text-muted">已收藏 {{ favoriteIds.length }} 位</span>
+          </div>
+
+          <NlEmpty
+            v-if="!shownCandidates.length"
+            type="empty"
+            title="你的常用陪诊员暂未出现在候选中"
+            description="他们可能当前休息、资质待审或档期已占"
+            action-text="查看全部候选"
+            @action="onlyFavorite = false"
+          />
+
+          <ul v-else class="cand">
+            <li v-for="c in shownCandidates" :key="c.companionId" class="cand__item">
               <div class="cand__head">
                 <span class="cand__name">{{ c.companionName }}</span>
                 <span class="cand__score is-num">综合 {{ c.totalScore }} 分</span>
@@ -812,6 +902,21 @@ onBeforeUnmount(() => {
               <ul v-if="c.notes?.length" class="cand__notes">
                 <li v-for="(n, i) in c.notes" :key="i">{{ n }}</li>
               </ul>
+
+              <!-- 收藏开关（V3.9）：把这个人加入「常客名单」，提高下次推荐的熟识度。
+                   ⚠️ 它不是「选他」「派给他」—— 接单权仍在陪诊员。 -->
+              <div class="cand__ops">
+                <el-button
+                  link
+                  size="small"
+                  :type="favoriteIds.includes(c.companionId) ? 'warning' : 'primary'"
+                  :loading="favoriteBusyId === c.companionId"
+                  :disabled="!!favoriteBusyId && favoriteBusyId !== c.companionId"
+                  @click="toggleFavorite(c)"
+                >
+                  {{ favoriteIds.includes(c.companionId) ? '已收藏 · 取消' : '收藏为常用' }}
+                </el-button>
+              </div>
             </li>
           </ul>
         </template>
@@ -1263,6 +1368,23 @@ onBeforeUnmount(() => {
     color: var(--nl-text-3);
     line-height: 1.6;
   }
+
+  /* 收藏开关（V3.9）：放在卡片底部右对齐，与分数区拉开，
+     避免被读成「选他」—— 它是「加入常客名单」的开关。 */
+  &__ops {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: var(--nl-space-2);
+  }
+}
+
+/* 「只看常用」筛选行（V3.9）：与列表拉开一点，且不占处主导位置 */
+.cand-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nl-space-2);
+  margin-bottom: var(--nl-space-2);
 }
 
 .photos {

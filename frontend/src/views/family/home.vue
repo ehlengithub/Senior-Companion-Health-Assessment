@@ -26,6 +26,7 @@ import {
   NlPhoneShell, NlDesktopShell, NlAppTabBar, NlCard, NlAvatar, NlStatusChip,
   NlIconBox, NlSkeleton, NlEmpty, NlNoticeBar, NlUserMenu
 } from '@/components'
+import FavoriteCompanionCard from '@/components/FavoriteCompanionCard.vue'
 import { useAppStore } from '@/store/modules/app'
 import { useDevice } from '@/composables/useDevice'
 import { useChatUnread } from '@/composables/useChatUnread'
@@ -505,6 +506,14 @@ v-for="(e, i) in elders" :key="e.id" role="button" tabindex="0"
       />
     </NlCard>
 
+    <!-- 常用陪诊员（V3.9 · ADR-0026）：只影响推荐排序，不是派单。
+         没有当前就诊人时不渲染 —— 收藏名单是「按老人」存的，没有老人就没有名单。 -->
+    <FavoriteCompanionCard
+      v-if="currentElder?.id"
+      :elder-id="currentElder.id"
+      :limit="5"
+    />
+
     <template #tabbar>
       <NlAppTabBar />
     </template>
@@ -708,6 +717,15 @@ v-for="(e, i) in elders" :key="e.id" role="button" tabindex="0"
         @action="createOrder"
       />
     </NlCard>
+
+    <!-- 常用陪诊员（V3.9 · ADR-0026）：只影响推荐排序，不是派单。
+         桌面端复用同一组件：它是「列表 + 一句话说明」，没有手机端专属的排版逻辑，
+         强行写一份桌面专属模板只会多一份要同步维护的副本。 -->
+    <FavoriteCompanionCard
+      v-if="currentElder?.id"
+      :elder-id="currentElder.id"
+      :limit="5"
+    />
 
     <!-- 合规与说明 -->
     <NlNoticeBar tone="info">

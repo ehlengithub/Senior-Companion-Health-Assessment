@@ -35,7 +35,10 @@ DOMAINS = [
     ("一、账号与权限域", ["sys_user", "sys_login_log", "sys_dict", "sys_file", "admin_oper_log"]),
     ("二、老人档案与陪诊员资质域", ["elder_profile", "family_elder_relation",
                                     "companion_audit_record", "companion_profile",
-                                    "companion_available_slot"]),
+                                    "companion_available_slot",
+                                    # V3.9：家属为某老人收藏/指定的常用陪诊员
+                                    # （关系的一极是老人，所以归本域）
+                                    "family_elder_favorite_companion"]),
     ("三、陪诊订单与执行域（系统核心）", ["service_sku", "companion_order", "order_status_log",
                                           "order_reject_log", "order_checkin", "companion_track",
                                           "order_fee_item", "order_fulfillment_event"]),
@@ -61,6 +64,7 @@ MODULE_OF = {
     "notification_preference": "V4 P1-3", "sms_send_log": "V4 P1-3",
     "vital_sign_record": "V4 P2-2",
     "product_feedback": "V6",
+    "family_elder_favorite_companion": "V3.9 / ADR-0026",
 }
 
 TABLE_CN = {
@@ -82,6 +86,8 @@ TABLE_CN = {
     "vital_sign_record": "体征记录表（血压 / 血糖 / 体重，V4 P2-2）",
     "sms_send_log": "短信发送回执表（幂等 + 指数退避 + 死信，V4 P1-3，只存脱敏手机号）",
     "product_feedback": "产品反馈表（与订单解耦的用户建议通道，V6）",
+    "family_elder_favorite_companion":
+        "家属为某老人收藏 / 指定的常用陪诊员（V3.9，无 deleted 列，ADR-0026）",
 }
 
 # 表间逻辑关系（用于 ER 图与关系说明；不做物理外键，见索引文档）

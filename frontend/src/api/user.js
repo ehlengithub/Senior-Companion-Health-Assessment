@@ -79,6 +79,52 @@ export function updateCompanionWorkStatus(workStatus) {
   })
 }
 
+/* ---------------- 常用陪诊员收藏（V3.9） ---------------- */
+
+/**
+ * 常用陪诊员名单（对应 docs/api/02-elder-family.md §14.1）。
+ *
+ * 返回数组，每条带 `servedThisElderCount`（服务过该老人的单数）与
+ * `available` / `unavailableReason`。
+ * ⚠️ 姓名已由后端脱敏，且**不含**手机号 / 身份证号 —— 不要在前端补拼联系方式。
+ *
+ * @param {number|string} elderId 老人档案 ID
+ */
+export function listFavoriteCompanions(elderId) {
+  return request({ url: `/user/elder/${elderId}/favorite-companions`, method: 'get' })
+}
+
+/**
+ * 收藏 / 指定常用陪诊员（对应 docs/api/02-elder-family.md §14.2）。
+ *
+ * **幂等集合语义**：已收藏再调用算成功（不报 409），弱网可直接重发。
+ * 同一人再次调用即可在「收藏」与「专属」之间切换；设专属会自动把上一位专属降级为收藏。
+ * `level=PRIMARY` 时**只影响推荐排序**，不会派单、不会改订单状态。
+ *
+ * 返回更新后的完整名单，调用方直接回填即可，不必再调一次 list。
+ *
+ * @param {number|string} elderId
+ * @param {{companionId: number, level?: 'PRIMARY'|'FAVORITE'}} data
+ */
+export function addFavoriteCompanion(elderId, data) {
+  return request({ url: `/user/elder/${elderId}/favorite-companions`, method: 'post', data })
+}
+
+/**
+ * 取消收藏（对应 docs/api/02-elder-family.md §14.3）。
+ *
+ * 幂等：该人不在名单里也返回成功。返回更新后的完整名单。
+ *
+ * @param {number|string} elderId
+ * @param {number|string} companionId
+ */
+export function removeFavoriteCompanion(elderId, companionId) {
+  return request({
+    url: `/user/elder/${elderId}/favorite-companions/${companionId}`,
+    method: 'delete'
+  })
+}
+
 /* ---------------- 账号注销与数据导出（V4 · P0-1，仅家属 / 陪诊员） ---------------- */
 
 /**

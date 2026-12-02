@@ -144,6 +144,9 @@ M2 解决的是「**你是什么角色**」，本模块真正要解决的是「*
 | 11 | POST | `/api/user/elder/bind` | **FAMILY** | 绑定已存在的老人账号 |
 | 12 | DELETE | `/api/user/elder/{id}/bind` | FAMILY（绑定人） | 解绑 |
 | 13 | PUT | `/api/user/companion/work-status` | **COMPANION** | 切换接单状态（V3.1 · T0） |
+| 14 | GET | `/api/user/elder/{elderId}/favorite-companions` | FAMILY（绑定人） | 常用陪诊员名单（V3.9 · `affinity` 维度的数据源） |
+| 15 | POST | `/api/user/elder/{elderId}/favorite-companions` | FAMILY（绑定人） | 收藏 / 指定常用陪诊员（幂等） |
+| 16 | DELETE | `/api/user/elder/{elderId}/favorite-companions/{companionId}` | FAMILY（绑定人） | 取消收藏（幂等） |
 
 > 「**ELDER → 403**」不是角色注解拦的，而是 `ElderReadOnlyInterceptor` ——
 > 老人账号只读规则对所有非 GET 请求一律生效，写新接口时**不需要**为它单独加判断。
@@ -813,9 +816,165 @@ PUT /api/user/companion/work-status　权限：**COMPANION**
 
 ---
 
+## 14. 常用陪诊员收藏（V3.9 · `affinity` 维度）
+
+> **模块归属说明**：收藏的本体是「家属为**某位老人**指定的常用陪诊员」，关系的一极是老人，
+> 所以三个端点挂在 `/api/user/elder/**` 下，归属校验复用 `ElderService#requireAccessible`。
+> 匹配侧的第六维 `affinity` 与候选响应的 `affinityScore` 见 [03-order.md §13](./03-order.md)。
+
+### 权限与守卫
+
+| 项 | 约定 |
+|---|---|
+| 角色 | **FAMILY**（`@PreAuthorize`），其余角色 `403`；ELDER 的写操作另由 `ElderReadOnlyInterceptor` 拦在前面 |
+| 归属 | `ElderService#requireAccessible(elderId)` —— 老人不存在 `2001`，不是自己绑定的 `2006` |
+| 数据可见范围 | 只返回**当前家属自己**为**该老人**建立的收藏行；不聚合其他家属 |
+
+> ⚠️ **不返回手机号、身份证号、证件图片 URL**。本模块 §5「陪诊员公开资料」明确写了
+> 该接口不返回联系电话，收藏列表采用**同一份字段口径**，不因为「是家属自己的名单」就放宽。
+> 真正需要联系陪诊员时的通道是接单后的订单详情与站内聊天（[11-order-chat.md](./11-order-chat.md)）。
+
+### 14.1 名单查询
+
+`GET /api/user/elder/{elderId}/favorite-companions`　权限：**FAMILY**（仅绑定人）
+
+无请求参数。按 `level` 降序（`PRIMARY` 在前）、再按 `createTime` 升序（先收藏的在前）返回。
+
+```json
+{
+  "code": 200,
+  "message": "操作成功",
+  "data": [
+    {
+      "companionId": 301,
+      "companionName": "李*军",
+      "serviceArea": "海口市美兰区",
+      "score": "4.80",
+      "orderCount": 37,
+      "servedThisElderCount": 4,
+      "level": "PRIMARY",
+      "levelLabel": "指定为专属",
+      "available": true,
+      "unavailableReason": null
+    }
+  ]
+}
+```
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `companionId` | Long | 陪诊员**用户 ID**（不是 `companion_profile` 主键） |
+| `companionName` | String | **脱敏姓名**（`MaskUtil.name`）；不返回全名 |
+| `serviceArea` | String | 服务区域（同 §5 公开资料口径） |
+| `score` | String | 平均评分，两位小数 |
+| `orderCount` | Integer | 该陪诊员累计完成单数 |
+| `servedThisElderCount` | Integer | **服务过该老人几单**（口径见下） |
+| `level` | String | `PRIMARY` 指定为专属 / `FAVORITE` 收藏为常用 |
+| `levelLabel` | String | 中文标签 |
+| `available` | Boolean | 当前是否可接单 |
+| `unavailableReason` | String | 不可接单的人话原因；`available=true` 时为 `null` |
+
+**`servedThisElderCount` 口径**（与 `affinity` 维度同源，不允许两处各算一套）：
+
+```
+companion_order 中 elder_id = 本老人
+  AND status IN ('COMPLETED', 'REVIEWED')
+  AND arbitrate_flag <> 1        -- 仲裁判陪诊员有责的单不算「服务过」
+  AND deleted = 0
+```
+
+**`available` 与 `unavailableReason` 口径**（任一不满足即 `false`，按下列顺序取第一条原因）：
+
+| 顺序 | 条件 | `unavailableReason` |
+|---|---|---|
+| 1 | 账号状态不是 `NORMAL` | 该陪诊员账号已停用 |
+| 2 | `audit_status <> 'APPROVED'` | 该陪诊员资质未通过审核 |
+| 3 | `health_cert_expire` 早于今天 | 该陪诊员健康证已过期 |
+| 4 | `work_status` 不是 `AVAILABLE` | 该陪诊员当前休息中，暂不接单 |
+
+> **不可接单的收藏行「保留但不删除」**：`available=false` 只在界面上灰显并给出原因，
+> **绝不由服务端自动清理**。陪诊员休息中随时会切回可接单，健康证过期也是临时状态
+> （补录后即可恢复，见 `ResultCode#HEALTH_CERT_EXPIRED`）——
+> 自动删掉等于家属第二天回来发现名单空了。删除只能由用户显式调用 §14.3 触发。
+> 同一取舍见 [ADR-0023](../adr/0023-cancel-keeps-downstream-data.md)（取消不清理下游）。
+
+### 14.2 收藏 / 指定
+
+`POST /api/user/elder/{elderId}/favorite-companions`　权限：**FAMILY**（仅绑定人）
+
+```json
+{ "companionId": 301, "level": "PRIMARY" }
+```
+
+| 字段 | 类型 | 必填 | 约束 | 说明 |
+|---|---|---|---|---|
+| `companionId` | Long | 是 | 必须是资质 `APPROVED` 的陪诊员 | 陪诊员**用户 ID** |
+| `level` | String | 否 | `PRIMARY` / `FAVORITE`，大小写不敏感；不传默认 `FAVORITE` | 关系等级 |
+
+成功响应：`Result<List<FavoriteCompanionVO>>`，**返回更新后的完整名单**，前端就地回填、无需再发一次查询
+（与 §13「切换接单状态返回 CompanionProfileVO」同一口径）。
+
+#### 语义（**必读，这是三个端点里最容易做错的一个**）
+
+1. **集合语义，不是「创建记录」**：已经收藏过再把同一个 `companionId` POST 一次
+   **视为成功**，不报 `409`。因此弱网重试可以安全重发。
+   （同族纪律：`X-Idempotency-Key` 下单幂等、聊天 `clientMsgId` 去重。）
+2. **`level=PRIMARY` 自动让上一位专属降级**：先在同一事务里把该老人名下所有 `PRIMARY`
+   改写成 `FAVORITE`，再把目标行写成 `PRIMARY`。**不报错、不要求用户手动先取消** ——
+   专属关系天然唯一，让用户两步操作只是多余的摩擦；而「降级为收藏」比静默删除更尊重用户数据。
+3. **同一个人再次 POST 时可以改等级**：先收藏再指定为专属（或反过来）都是同一个端点，
+   不需要「取消再收藏」。
+4. **上限**：`nianglin.matching.favorite-max-per-elder`（默认 **5**，可配置）。
+   已达上限且**目标不在名单里**时返回 `2014`；目标**已在名单里**时不做上限判断
+   （改等级不受上限影响）。
+5. **不接受「收藏自己」**：`companionId` 必须指向一个存在且资质通过的陪诊员档案，否则 `2007`。
+
+> **判据顺序（固定）**：① 归属校验 `2001` / `2006` → ② 陪诊员存在且资质通过 `2007`
+> → ③ 是否已在名单（在则跳过上限判断）→ ④ 上线判断 `2014` → ⑤ 降级 + 写入。
+> 上限放在「是否已在名单」之后：「已收藏的人改等级」不该因为名单满了而被拒。
+
+### 14.3 取消收藏
+
+`DELETE /api/user/elder/{elderId}/favorite-companions/{companionId}`　权限：**FAMILY**（仅绑定人）
+
+成功响应：`Result<List<FavoriteCompanionVO>>`，同样返回更新后的完整名单。
+
+- **幂等**：该行不存在时**也返回成功**（不报 `2007` / `404`）—— 「移出名单」对不在名单里的人本来就是成功。
+- **物理删除**，不是逻辑删除。收藏是用户偏好、不是审计数据；审计诉求在订单与资金上。
+  代价是「取消后立刻重新收藏」这条路径必须通畅 —— 表上**没有** `deleted` 列，
+  唯一键只含 `(family_id, elder_id, companion_id)` 三列（判据见 `docs/agents/database.md` §5.1 三问）。
+- 取消的是 `PRIMARY` 行时，**不会**自动把某位 `FAVORITE` 提升为 `PRIMARY` ——
+  系统不替用户决定「谁顶上」，此后该老人处于「无专属」状态。
+
+### 错误码
+
+| 码 | 场景 |
+|---|---|
+| `400` | `companionId` 缺失，或 `level` 字面量非法（消息中列出全部合法取值） |
+| `401` / `403` | 未登录 / 非 FAMILY 角色 |
+| `2001` | 老人档案不存在 |
+| `2006` | 不是当前家属绑定的老人 |
+| `2007` | 陪诊员不存在，或资质未通过审核 |
+| `2014` | 该老人的常用陪诊员已达上限（默认 5 位，`nianglin.matching.favorite-max-per-elder`） |
+| `2003` | 陪诊员资质尚未通过审核（**可以收藏的前提是他是合格陪诊员**；与 `GET /api/user/companion/{id}` 的「未过审一律 2007」不同 —— 那边是匿名者反查审核结果，这里是家属在对已经看到的候选人做动作，告诉他「资质未过」不会泄露任何信息，反而比一句“不存在”有用） |
+
+### 与匹配引擎的关系（**推荐 ≠ 派单**）
+
+收藏**只影响候选推荐的排序与解释**（`affinity` 维度），**不产生任何订单归属变更**：
+
+- 不写 `companion_order.companion_id`，订单仍是普通 `PENDING` 单进大厅；
+- 「改变订单归属」的唯一路径仍是管理员改派 `POST /api/admin/order/{id}/reassign`；
+- 界面上**不得**出现「已指派」「已分配」「自动派单」「系统已为您锁定该陪诊员」
+  （[ADR-0016](../adr/0016-matching-structured-and-explainable.md) 决策 4）。
+
+专设决策记录见 [ADR-0026](../adr/0026-favorite-companion-affinity.md)。
+
+---
+
 ## 四、变更记录
 
 | 版本 | 日期 | 变更内容 |
 |---|---|---|
 | v0.1.0 | 2026-09-15 | M0 骨架阶段初版 |
 | v0.2.0 | 2026-09-15 | **M3 实现落地**：补齐 `allergyHistory` / `mobilityLevel` / `remark` 字段；修正 `CompanionProfileVO.id` 语义为用户 ID；`INVITE_CODE` 改为 `501`；错误码 `2001 → 2007`（陪诊员不存在）；补充列表/详情两套脱敏口径、局部更新语义、归属校验三层说明与实测记录 |
+| v0.3.0 | 2026-12-01 | **V3.9 常用陪诊员收藏**：新增 §14（`GET/POST/DELETE /api/user/elder/{elderId}/favorite-companions`，三个端点，FAMILY + 归属校验）；新增错误码 `2014`（上限）；明确「幂等集合语义」「`PRIMARY` 自动降级」「不可接单保留不删」「不返回手机号」四条口径；ADR-0026 |
