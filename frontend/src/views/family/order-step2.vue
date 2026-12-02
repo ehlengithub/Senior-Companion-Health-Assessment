@@ -134,7 +134,9 @@ const slotDisabled = computed(() => {
 function syncDraft() {
   // 代办类可能不需要医院（ADR-0025）：此时用「服务地址」构造一个与医院同形的对象，
   // 让下游（step3 提交、打卡距离校验）不必为两种形态各写一套
-  const picked = selectedHospital.value
+  // requiresHospital=false 时即使草稿里有旧医院也不采用 —— 否则会把上一次陪诊
+  // 选的医院地址当成这次代办单的服务地址提交（ADR-0025）
+  const picked = requiresHospital.value && selectedHospital.value
     ? hospitals.find((h) => h.code === selectedHospital.value)
     : null
   const hospital = picked || {
@@ -309,7 +311,9 @@ function next() {
 
   // 代办类可能不需要医院（ADR-0025）：此时用「服务地址」构造一个与医院同形的对象，
   // 让下游（step3 提交、打卡距离校验）不必为两种形态各写一套
-  const picked = selectedHospital.value
+  // requiresHospital=false 时即使草稿里有旧医院也不采用 —— 否则会把上一次陪诊
+  // 选的医院地址当成这次代办单的服务地址提交（ADR-0025）
+  const picked = requiresHospital.value && selectedHospital.value
     ? hospitals.find((h) => h.code === selectedHospital.value)
     : null
   const hospital = picked || {
