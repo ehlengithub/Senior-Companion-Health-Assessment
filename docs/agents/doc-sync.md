@@ -18,6 +18,8 @@
 | 新增 / 修改接口 | `docs/api/<module>.md` + Knife4j 注解 + `frontend/src/api/<module>.js` |
 | 新增 / 修改错误码 | `ResultCode.java` + `docs/api/README.md` 错误码总表 |
 | 新增 / 修改状态机流转 | `OrderStatus.java` 的 `TRANSITIONS` + `OrderStatusTest` + `docs/api/03-order.md` 状态机章节 |
+| 新增**新的状态写路径**（包括不退转移表的旁路） | 必须走 `OrderTransitionService`；旁路写不出来就用 grep 自查：`set(CompanionOrder::getStatus` 应为**空**（ADR-0010 补节） |
+| 新增 / 修改跨模块复用的能力 | [`modules.md`](modules.md)：先确认没人在做同一件事；新增模块后在那张表里加一行 |
 | 新增 / 修改依赖 | `pom.xml` / `package.json` + README 技术栈表 |
 | 新增 / 修改菜单 / 路由 | `frontend/src/router/routes.js` + `BasicLayout.vue`（若需要老人模式隐藏） |
 | 新增 / 修改样式令牌 | `frontend/src/styles/variables.scss`（编译期） + `index.scss` 的 `:root`（运行期） + `elderly.scss`（老人模式覆盖） |

@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| 状态 | **已接受 (Accepted) · 2026-09-28 落地，commit `7171ecd`** |
-| 日期 | 2026-09-28 |
+| 状态 | **已接受 (Accepted) · 2026-09-28 落地，commit `7171ecd` · 2026-12-02 补齐第三条写路径** |
+| 日期 | 2026-09-28（初版） / 2026-12-02（补漏） |
 | 决策者 | 项目负责人 |
 | 关联模块 | M4 陪诊订单 / M9 管理后台纠纷处理 |
 | 关联文档 | `AGENTS.md` §4.1 · `docs/plan/plan.md` §M4-3 · `docs/agents/designs/M4-order.md` |
-| 相关 ADR | 0009（费用明细模型） |
+| 相关 ADR | 0009（费用明细模型）· 0012（履约风险不是订单状态）· 0023（取消保留下游数据） |
 
 ---
 
@@ -134,6 +134,99 @@ OrderTransitionService.transition(
 
 ### 后续待办
 
-- [ ] 本 ADR 落地后同步 `AGENTS.md` §4.1
-- [ ] 同步 `docs/agents/designs/M4-order.md` 的状态机章节
+- [x] 本 ADR 落地后同步 `AGENTS.md` §4.1
+- [x] 同步 `docs/agents/designs/M4-order.md` 的状态机章节
 - [ ] 评审 `orderMapper.updateById` 的其余调用点，确认没有绕过流转入口的路径
+
+---
+
+## 2026-12-02 补漏：第三条写路径
+
+### 背景：验证标准全绿，但有一条旁路没被测到
+
+初版列的验证标准全部通过，`grep` 也确实干净。但复查时发现**验证标准本身漏了一类**：
+
+> 那些 `grep` 找的是 `setStatus` 与 `updateById`，
+> 而绕过状态机的最自然写法是 **`LambdaUpdateWrapper.set(CompanionOrder::getStatus, ...)`**
+> —— 一个 `update` 语句，既没有 `setStatus` 也没有 `updateById`。
+
+具体位置：`AdminServiceImpl#releaseOrderToHall`（封禁陪诊员时把在手订单放回大厅）。
+它是 2026-11 闭环批次（P0-4）引入的，写法是：
+
+```java
+// 收口前的写法（已删除）
+int rows = orderMapper.update(null, Wrappers.<CompanionOrder>lambdaUpdate()
+        .set(CompanionOrder::getStatus, OrderStatus.PENDING.name())
+        .setSql("companion_id = NULL")
+        .setSql("accept_time = NULL")
+        .setSql("start_time = NULL")
+        .setSql("version = version + 1")
+        .eq(CompanionOrder::getId, order.getId())
+        .eq(CompanionOrder::getCompanionId, order.getCompanionId())
+        .in(CompanionOrder::getStatus, ACCEPTED.name(), IN_SERVICE.name()));
+writeSystemStatusLog(order.getId(), from, OrderStatus.PENDING, "陪诊员账号被封禁，订单退回待接单");
+```
+
+**它同时绕开了三件事：**
+
+| 被绕开的 | 后果 |
+|---|---|
+| `OrderStatus.TRANSITIONS` | 本 ADR 声称的「唯一权威判定」对这条路径不生效 |
+| `collapseRiskOnLeavingPending` | 风险不回落 → 订单刚放回大厅就挂着上一轮的 `URGENT`，家属立刻看到一条「等待时间较长」而已它才刚产生 |
+| `writeLog` | 状态日志由 `AdminServiceImpl` 手写第二份，`isForce` / 操作人语义各不相同 |
+
+也就是说：**ADR 写的「唯一入口」在代码里有三条写路径，只有两条走它。**
+而这条旁路没有任何测试覆盖（封禁陪诊员的三条用例测的是「有没有通知家属」，没有一条断言风险回落）。
+
+### 决策：新增 `releaseToHall`，而不是继续 grep
+
+「回到 `PENDING`」是一条带宽不合法向前流转的特殊链路 —— 它不能走 `transition`
+（`PENDING → PENDING` 会被 `requireLegalTransition` 拦下），但它的四项义务完全相同。
+
+所以在**同一个接口**上增加第五个方法：
+
+```java
+/**
+ * 把一张已在手的订单退回待接单（放回大厅）。
+ *
+ * @return {@code true} 已放回；{@code false} 并发下已被接走 / 改派，调用方无需报错
+ */
+boolean releaseToHall(CompanionOrder order, String remark);
+```
+
+实现内部独占四件事：条件更新（`companion_id = NULL` + `version + 1` + 状态守卫）、
+**风险显式回落 `NORMAL`**、状态日志双写（操作人 `SYSTEM`、`isForce = 1`）、事务边界。
+
+`AdminServiceImpl#releaseOrderToHall` 退化为三行：调本方法、未命中回 `WARN`、写履约事件并通知。
+
+### 为什不把风险回落交给扫描任务
+
+扫描任务只负责**升级**。若降级也交给它，就会出现「订单已回到待接单，但下一轮扫描（5 分钟）之前
+风险仍显示较高」的窗口 —— 那段时间家属看到的是一条已经不成立的告警。
+与 `transition` 里 `collapseRiskOnLeavingPending` 的取舍完全一致：风险与状态必须同一条 UPDATE 落库。
+
+### 验证标准（2026-12-02 补）
+
+初版的四条 `grep` 保留，但**不足以防止旁路**。补两条结构性断言：
+
+- [x] `grep -rn 'set(CompanionOrder::getStatus' backend/src/main/java` 返回**空**
+      —— 这才是指向状态列写的真正信号，`setStatus`（实体 setter）只是其中一种写法
+- [x] `OrderTransitionServiceTest` 新增 4 条：条件更新包含清空归属列与 `version + 1`、
+      风险显式回落 `NORMAL`、未命中不写日志、非法状态拒绝而不是猜它该怎么回 `PENDING`
+- [x] `AdminDisableUserTest` 三条用例从「断言自己拼了那条 UPDATE」改为「断言委派给 `releaseToHall`」
+      —— 测试跟着约束走，而不是跟着实现走
+
+### 教训（写进 review checklist）
+
+**验证标准本身也会漏。** 「`grep` 某个 API」只能证明「没人用这个 API」，
+不能证明「没人用另一种写法做同一件事」。
+对状态机这类**不变量**，正确的做法是找一个**必有而不变**的错号：
+
+| 想证明 | 该 grep 什么 |
+|---|---|
+| 没人改实体状态 | `setStatus` |
+| 没人直接写状态列 | `set(CompanionOrder::getStatus` + `status = ` （原生 SQL） |
+| 状态变更都走入口 | 上面两条都空 + `OrderStatus.TRANSITIONS` 的边删掉能让测试变红 |
+
+第三条里的「反向验证」初版就写了，但它只能证明**已走过的路径**受约束。
+补上第一条错号后，旁路才真正无处可藏。

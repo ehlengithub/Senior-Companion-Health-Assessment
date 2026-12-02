@@ -93,6 +93,7 @@ CI 定义在 `.github/workflows/ci.yml`，与上表同源。新增检查项时�
 | §9 文档同步清单 | `docs/agents/doc-sync.md` | 改完代码收尾时 |
 | —（流程，非章节拆分） | `docs/agents/daily-ai-workflow.md` | 判断某个重复活该不该交给我、怎么下指令 |
 | —（前端交互自查） | `docs/agents/interaction-checklist.md` | 改前端交互（跳转 / 表单 / 空态 / 反馈）前 |
+| —（共享模块索引） | `docs/agents/modules.md` | 要新增一个「看起来应该已有人做过」的能力前 |
 | —（前后端联调契约） | `docs/agents/FRONTEND_CONTRACT.md` | 前端页面接真实接口前 |
 
 `docs/agents/README.md` 是这一区的总索引。
