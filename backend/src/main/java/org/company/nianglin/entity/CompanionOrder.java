@@ -48,7 +48,8 @@ public class CompanionOrder extends BaseEntity {
      * 下单时的服务商品 SKU ID（ADR-0025）。
      *
      * <p>关联 {@code service_sku.id}，但<b>不是</b>价格真源 —— 价格已快照进 {@link #fee}。
-     * 管理员日后改 SKU 价格不影响本单金额。历史订单（V19 之前）由迁移回填为 1（ESCORT）。</p>
+     * 管理员日后改 SKU 价格不影响本单金额。历史订单（V19 之前）中已终态的由迁移回填为
+     * 1（ESCORT），在途单保留 NULL 以走「到院 + 完成」的旧完结口径。</p>
      */
     @Schema(description = "下单时的服务商品 SKU ID（ADR-0025）")
     private Long serviceSkuId;

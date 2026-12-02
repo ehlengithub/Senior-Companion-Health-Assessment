@@ -176,23 +176,20 @@ test.describe('① 家属侧 · 下单页交互', () => {
 })
 
 test.describe('② 陪诊员侧 · 必填节点集', () => {
-  test('进度快照带 requiredNodes / serviceType，百分比按节点集算', async () => {
+  test('历史订单（V19 前创建）进度回落到旧口径，serviceType 仍可读', async () => {
     const { ctx, dispose } = await apiAsAccount('comp007')
     try {
-      // 1007 是 comp007 名下 ACCEPTED 的种子单（ESCORT，V19 回填）
+      // 1007 是 comp007 名下 ACCEPTED 的种子单：V19 只给已终态订单回填 SKU，
+      // 在途单保留 service_sku_id=NULL，避免追溯收紧完结条件
       const body = await (await ctx.get(`${API}/execution/${SEED.orderAccepted}/progress`)).json()
       expect(body.code).toBe(200)
       const data = body.data
 
       expect(data.serviceType).toBe('ESCORT')
-      expect(Array.isArray(data.requiredNodes)).toBe(true)
-      expect(data.requiredNodes).toContain('ARRIVE')
-      expect(data.requiredNodes).toContain('FINISH')
-      expect(data.requiredNodes).not.toContain('TAKE_MEDICINE')
-
-      // 百分比必须是「已完成必填 / 必填总数」—— 不是「节点序号 / 6」
-      const done = data.requiredNodes.filter((n) => data.finishedNodes.includes(n)).length
-      expect(data.progressPercent).toBe(Math.floor((done * 100) / data.requiredNodes.length))
+      expect(data.requiredNodes).toEqual([])
+      expect(data.finishedNodes).toContain('DEPART')
+      // 回落口径：当前节点序号 / 6（种子单只打过 DEPART，序号 1）
+      expect(data.progressPercent).toBe(Math.floor(1 * 100 / 6))
     } finally {
       await dispose()
     }
@@ -207,7 +204,7 @@ test.describe('② 陪诊员侧 · 必填节点集', () => {
       const started = await (await ctx.post(`${API}/order/${SEED.orderAccepted}/start`)).json()
       expect(started.code).toBe(200)
 
-      // 1007 种子只有 DEPART 一条打卡 → 必然缺到院 / 就诊中 / 离院 / 完成
+      // 1007 种子只有 DEPART 一条打卡 → 按兜底口径必然缺「到院 / 完成」
       const body = await (
         await ctx.post(`${API}/order/${SEED.orderAccepted}/complete`, {
           data: { summary: '联调尝试：缺必填节点时应被拦下' }

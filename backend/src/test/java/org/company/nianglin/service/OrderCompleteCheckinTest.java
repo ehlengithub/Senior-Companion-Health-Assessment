@@ -1,7 +1,5 @@
 package org.company.nianglin.service;
 
-import com.baomidou.mybatisplus.core.conditions.Wrapper;
-import com.baomidou.mybatisplus.core.conditions.AbstractWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.company.nianglin.common.ResultCode;
 import org.company.nianglin.config.FulfillmentProperties;
@@ -37,7 +35,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -181,26 +178,21 @@ class OrderCompleteCheckinTest {
     }
 
     @Test
-    @DisplayName("必填节点集从 SKU 读：查询条件必须是该 SKU 的 required_nodes，不是写死的两节点")
+    @DisplayName("必填节点集从 SKU 读：代办单只要求 出发/到院/完成，不要求就诊中/取药")
     void requiredNodesShouldComeFromSku() {
-        // 代办类（代取报告）只要求 出发/到院/完成 —— 不得再查「就诊中」「取药」
+        // 代办类（代取报告）只要求 出发/到院/完成 —— 不得再要求「就诊中」「取药」
         givenCompanionAndOrder(PICKUP_REQUIRED);
         given(orderCheckinMapper.selectList(any())).willReturn(List.of());
 
-        assertThrows(BusinessException.class,
+        BusinessException ex = assertThrows(BusinessException.class,
                 () -> orderService.complete(ORDER_ID, new OrderCompleteDTO()));
 
-        ArgumentCaptor<Wrapper<OrderCheckin>> captor = wrapperCaptor();
-        verify(orderCheckinMapper).selectList(captor.capture());
-        AbstractWrapper<?, ?, ?> wrapper = (AbstractWrapper<?, ?, ?>) captor.getValue();
-        // 先渲染一次 SQL —— MyBatis-Plus 的 IN 条件值是在渲染时才写进参数表的
-        wrapper.getSqlSegment();
-        String nodes = String.valueOf(wrapper.getParamNameValuePairs().values());
-        assertTrue(nodes.contains("DEPART"), "代办单必须先「出发」：" + nodes);
-        assertTrue(nodes.contains("ARRIVE"), "代办单必须「到达」：" + nodes);
-        assertTrue(nodes.contains("FINISH"), "代办单必须「完成」：" + nodes);
-        assertTrue(!nodes.contains("IN_CONSULT"), "代办没有就诊行为：" + nodes);
-        assertTrue(!nodes.contains("TAKE_MEDICINE"), "代办不打卡取药：" + nodes);
+        String message = ex.getMessage();
+        assertTrue(message.contains("出发"), "代办单必须先「出发」：" + message);
+        assertTrue(message.contains("到院"), "代办单必须「到达」：" + message);
+        assertTrue(message.contains("完成"), "代办单必须「完成」：" + message);
+        assertTrue(!message.contains("就诊中"), "代办没有就诊行为：" + message);
+        assertTrue(!message.contains("取药"), "代办不打卡取药：" + message);
     }
 
     @Test
@@ -242,11 +234,6 @@ class OrderCompleteCheckinTest {
 
         assertEquals(OrderStatus.COMPLETED.name(), result.getStatus());
         verify(orderCheckinMapper, never()).selectList(any());
-    }
-
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private ArgumentCaptor<Wrapper<org.company.nianglin.entity.OrderCheckin>> wrapperCaptor() {
-        return (ArgumentCaptor) ArgumentCaptor.forClass(Wrapper.class);
     }
 
     private void givenCompanionAndOrder(String requiredNodes) {
