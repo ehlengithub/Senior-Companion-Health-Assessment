@@ -23,8 +23,8 @@ import java.time.LocalDateTime;
  * 「谁是下单人」交给前端决定，等于允许家属以别人的名义下单；把「初始状态」
  * 交给前端决定，等于允许直接下单成一笔「已完成」的订单去刷单。</p>
  *
- * <p>{@code fee} 允许不传：不传时由后端按 {@code OrderServiceImpl#resolveFee} 的
- * 规则计算，避免前端各自实现一套价格规则后对不上账。</p>
+ * <p>{@code fee} <b>不由客户端传入</b>：金额一律由后端按订单所属 SKU 计算并快照，
+ * 避免前端各自实现一套价格规则后对不上账，也避免调用方改请求体改价。</p>
  *
  * <h3>为什么必须收医院经纬度</h3>
  *
@@ -102,11 +102,4 @@ public class OrderCreateDTO {
     @Schema(description = "备注，如「老人听力不好，请大声沟通」", example = "需协助取药")
     @Size(max = 500, message = "备注不能超过 500 个字符")
     private String remark;
-
-    @Schema(description = "服务费；一期前端不传，由后端按订单所属 SKU 计算并快照。"
-            + "传了就按传的算（仅历史兼容，新代码不应依赖此行为）",
-            example = "128.00")
-    @DecimalMin(value = "0.00", message = "服务费不能为负数")
-    @Digits(integer = 8, fraction = 2, message = "服务费最多两位小数")
-    private BigDecimal fee;
 }
