@@ -36,7 +36,7 @@
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { NlPageShell, NlCard, NlStatusChip, NlTimeline, NlReceiptCard, NlAvatar, NlNoticeBar, NlSkeleton, NlEmpty, NlMapPanel } from '@/components'
+import { NlPageShell, NlCard, NlStatusChip, NlTimeline, NlReceiptCard, NlAvatar, NlNoticeBar, NlSkeleton, NlEmpty, NlMapPanel, NlVisitVoucherDialog } from '@/components'
 import OrderFeeItems from '@/components/OrderFeeItems.vue'
 import {
   getOrder, getOrderTimeline, getOrderFulfillment, cancelOrder, urgeOrder, recommendCompanions
@@ -303,6 +303,19 @@ const examPrepVisible = ref(false)
 const examPrepLoading = ref(false)
 const examPrepError = ref(false)
 const examPrepItems = ref([])
+
+/* ================================================================== */
+/* 服务过程存证：可打印/导出的一次就医凭证包                             */
+/* ================================================================== */
+const voucherVisible = ref(false)
+
+function openVoucher() {
+  if (!isDisplayedOrderCurrent()) {
+    ElMessage.warning('页面已切换到其它订单，请刷新后重试')
+    return
+  }
+  voucherVisible.value = true
+}
 
 async function openExamPrep() {
   examPrepVisible.value = true
@@ -724,6 +737,7 @@ async function loadAndConnect() {
   // 路由离开（params.id → undefined）时组件还没卸载，watch 会先于卸载触发：
   // 此时既不重拉也不重连（V4V5 联调 DEF-1）
   if (!orderId.value) return
+  voucherVisible.value = false
   closeSocket()
   // 换订单时重新点亮骨架：旧订单的内容不能继续挂在新的 URL 下
   loading.value = true
@@ -828,15 +842,19 @@ onBeforeUnmount(() => {
           </div>
           <NlStatusChip :status="order.status" :text="order.statusLabel" />
         </div>
-        <el-button v-if="order.companionId" type="primary" plain @click="router.push(`/chat/${orderId}`)">联系对方</el-button>
-        <!-- V3.7 智能助手：带上本单 ID 进去，助手才能解释这一单的候选陪诊员
-             （匹配结果是订单锚定的 —— 没有 orderId 就只能讲平台规则）。
-             ⚠️ 助手只解释、不改排序，也不产生任何订单状态变更。 -->
-        <el-button type="primary" plain @click="router.push(`/family/assistant?orderId=${orderId}`)">
-          问助手
-        </el-button>
-        <!-- FE-01：V5 的「检查准备须知」此前前端零入口，整块已交付功能在 UI 上不存在 -->
-        <el-button plain @click="openExamPrep">检查准备</el-button>
+        <div class="overview-actions">
+          <el-button v-if="order.companionId" type="primary" plain @click="router.push(`/chat/${orderId}`)">联系对方</el-button>
+          <!-- V3.7 智能助手：带上本单 ID 进去，助手才能解释这一单的候选陪诊员
+               （匹配结果是订单锚定的 —— 没有 orderId 就只能讲平台规则）。
+               ⚠️ 助手只解释、不改排序，也不产生任何订单状态变更。 -->
+          <el-button type="primary" plain @click="router.push(`/family/assistant?orderId=${orderId}`)">
+            问助手
+          </el-button>
+          <!-- FE-01：V5 的「检查准备须知」此前前端零入口，整块已交付功能在 UI 上不存在 -->
+          <el-button plain @click="openExamPrep">检查准备</el-button>
+          <!-- 服务过程存证：可打印 / 导出 PDF 的一次就医凭证包 -->
+          <el-button type="primary" plain @click="openVoucher">就医凭证包</el-button>
+        </div>
       </NlCard>
 
       <!-- 候选陪诊员推荐（V3.4 · T9）
@@ -1135,6 +1153,15 @@ onBeforeUnmount(() => {
           </el-button>
         </template>
       </el-dialog>
+
+      <!-- 一次就医服务过程存证凭证包（弹窗预览 + 打印 / 导出 PDF） -->
+      <NlVisitVoucherDialog
+        v-model="voucherVisible"
+        :order="order"
+        :checkins="checkins"
+        :status-logs="statusLogs"
+        :review="review"
+      />
     </template>
 
       <!-- 检查准备须知（GET /api/exam-prep）：静态字典，每条 remark 自带来源与免责声明。
@@ -1172,6 +1199,17 @@ onBeforeUnmount(() => {
 
 .pad {
   padding: 0 var(--nl-gutter);
+}
+
+.overview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nl-space-2);
+  margin-top: var(--nl-space-3);
+
+  :deep(.el-button + .el-button) {
+    margin-left: 0;
+  }
 }
 
 /* V4 · P1-2 转为药计划弹窗：只读小结 + 家属填写行 */
