@@ -1,5 +1,6 @@
 package org.company.nianglin.service.support.matching;
 
+import org.company.nianglin.constant.FavoriteLevel;
 import org.company.nianglin.util.GeoUtil;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -15,6 +16,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -421,8 +423,8 @@ class MatchingRuleTest {
     @DisplayName("加权总分")
     class Weighted {
 
-        /** 默认权重：0.30 / 0.25 / 0.20 / 0.15 / 0.10 */
-        private final MatchingWeights weights = new MatchingWeights(0.30D, 0.25D, 0.20D, 0.15D, 0.10D);
+        /** 默认权重：0.30 / 0.25 / 0.20 / 0.10 / 0.05 / 0.10（V3.9 六维） */
+        private final MatchingWeights weights = new MatchingWeights(0.30D, 0.25D, 0.20D, 0.10D, 0.05D, 0.10D);
 
         @Test
         @DisplayName("同一组维度与权重 → 总分恒定（纯函数，不依赖调用顺序与时刻）")
@@ -433,8 +435,8 @@ class MatchingRuleTest {
             double second = MatchingScore.weightedTotal(dimensions, weights);
 
             assertEquals(first, second, 0.0D, "同一输入必须得到同一总分");
-            // 0.30×1.0 + 0.25×0.5 + 0.20×0.0 + 0.15×0.2 + 0.10×1.0 = 0.555
-            assertEquals(0.555D, first, 1e-9D);
+            // 六维（V3.9）：0.30×1.0 + 0.25×0.5 + 0.20×0.0 + 0.10×0.2 + 0.05×1.0 + 0.10×1.0 = 0.595
+            assertEquals(0.595D, first, 1e-9D);
         }
 
         @Test
@@ -507,8 +509,9 @@ class MatchingRuleTest {
             assertEquals(0.30D, weights.weightOf(MatchingWeights.DIMENSION_REGION), 1e-9D);
             assertEquals(0.25D, weights.weightOf(MatchingWeights.DIMENSION_TIME), 1e-9D);
             assertEquals(0.20D, weights.weightOf(MatchingWeights.DIMENSION_DISTANCE), 1e-9D);
-            assertEquals(0.15D, weights.weightOf(MatchingWeights.DIMENSION_SKILL), 1e-9D);
-            assertEquals(0.10D, weights.weightOf(MatchingWeights.DIMENSION_RATING), 1e-9D);
+            assertEquals(0.10D, weights.weightOf(MatchingWeights.DIMENSION_SKILL), 1e-9D);
+            assertEquals(0.05D, weights.weightOf(MatchingWeights.DIMENSION_RATING), 1e-9D);
+            assertEquals(0.10D, weights.weightOf(MatchingWeights.DIMENSION_AFFINITY), 1e-9D);
             assertEquals(0.0D, weights.weightOf("unknown"), 1e-9D);
         }
     }
@@ -563,6 +566,7 @@ class MatchingRuleTest {
         dimensions.put(MatchingWeights.DIMENSION_DISTANCE, DimensionResult.of(0.0D, "超出服务半径"));
         dimensions.put(MatchingWeights.DIMENSION_SKILL, DimensionResult.of(0.2D, "服务过该科室 4 单"));
         dimensions.put(MatchingWeights.DIMENSION_RATING, DimensionResult.of(1.0D, "评分 5"));
+        dimensions.put(MatchingWeights.DIMENSION_AFFINITY, DimensionResult.of(1.0D, "您为该老人指定的专属陪诊员"));
         return dimensions;
     }
 
@@ -574,6 +578,108 @@ class MatchingRuleTest {
         return new TargetBuilder();
     }
 
+    /* ================================================================== */
+    /* 8. 熟识度（V3.9）                                                    */
+    /* ================================================================== */
+
+    @Nested
+    @DisplayName("熟识度（V3.9）")
+    class Affinity {
+
+        /** 满量程 3 单：与 application.yml 的 affinity-max-orders 默认值一致 */
+        private final AffinityMatchRule rule = new AffinityMatchRule(3);
+
+        @Test
+        @DisplayName("指定为专属 → 1.0，理由含「专属」")
+        void primaryShouldScoreFull() {
+            DimensionResult result = rule.evaluate(
+                    candidate().favoriteLevel(FavoriteLevel.PRIMARY).build(), target().build());
+
+            assertEquals(1.0D, result.score(), 1e-9D);
+            assertTrue(result.reason().contains("专属"), "理由要能看出是专属关系：" + result.reason());
+            assertNull(result.note(), "这不是降级：确实有关系");
+        }
+
+        @Test
+        @DisplayName("收藏为常用 → 0.7，理由含「收藏」；且不叠加历史单数")
+        void favoriteShouldScoreSevenTenths() {
+            // 即使服务过很多单，收藏档位也不应被累加 —— 两者背后是同一件事证据
+            DimensionResult result = rule.evaluate(
+                    candidate().favoriteLevel(FavoriteLevel.FAVORITE)
+                            .servedElderOrderCount(99).build(),
+                    target().build());
+
+            assertEquals(0.7D, result.score(), 1e-9D);
+            assertTrue(result.reason().contains("收藏"), "理由要能看出是收藏关系：" + result.reason());
+        }
+
+        @Test
+        @DisplayName("未收藏 + 服务过 1 / 3 / 5 单 → 0.5/3、0.5、0.5（封顶 0.5）")
+        void servedCountShouldScaleAndCap() {
+            assertEquals(0.5D / 3D, rule.evaluate(
+                    candidate().servedElderOrderCount(1).build(), target().build()).score(), 1e-9D);
+            assertEquals(0.5D, rule.evaluate(
+                    candidate().servedElderOrderCount(3).build(), target().build()).score(), 1e-9D);
+            // 5 单超过满量程 3：必须封顶在 0.5，不能跑到 0.83
+            assertEquals(0.5D, rule.evaluate(
+                    candidate().servedElderOrderCount(5).build(), target().build()).score(), 1e-9D);
+        }
+
+        @Test
+        @DisplayName("「事实」的最高分（0.5）永远低于「决定」的低档（0.7）—— 收藏过的人一定排在只服务过的人前面")
+        void favoriteShouldAlwaysOutrankServed() {
+            double servedMax = rule.evaluate(
+                    candidate().servedElderOrderCount(99).build(), target().build()).score();
+            double favorite = rule.evaluate(
+                    candidate().favoriteLevel(FavoriteLevel.FAVORITE).build(), target().build()).score();
+
+            assertTrue(servedMax < favorite,
+                    "服务过再多单也不应超过「被收藏」的权重：servedMax=" + servedMax);
+        }
+
+        @Test
+        @DisplayName("未收藏 + 0 单 → 0 分，进 mismatches 而非 reasons")
+        void noRelationShouldLandInMismatches() {
+            DimensionResult result = rule.evaluate(candidate().build(), target().build());
+
+            assertEquals(0.0D, result.score(), 1e-9D);
+            assertNull(result.note(), "这不是「数据缺失」，是「确实没关系」—— 不得写成降级");
+
+            // 用真实的 MatchingScore 验证它落在 mismatches
+            Map<String, DimensionResult> dimensions = new LinkedHashMap<>();
+            dimensions.put(MatchingWeights.DIMENSION_AFFINITY, result);
+            MatchingScore score = new MatchingScore(dimensions,
+                    MatchingScore.weightedTotal(dimensions, weights()));
+
+            assertEquals(1, score.mismatches().size(), "0 分是「没命中」，归 mismatches");
+            assertTrue(score.reasons().isEmpty(), "0 分不得出现在理由里");
+            assertTrue(score.notes().isEmpty(), "也不得写成降级说明");
+        }
+
+        @Test
+        @DisplayName("favoriteLevel 为 null 且单数为 0 → 仍是 0 分 + mismatches（不是 degraded）")
+        void nullLevelWithZeroServedShouldNotDegrade() {
+            DimensionResult result = rule.evaluate(
+                    candidate().favoriteLevel(null).servedElderOrderCount(0).build(),
+                    target().build());
+
+            assertEquals(0.0D, result.score(), 1e-9D);
+            assertFalse(result.isDegraded(),
+                    "「没收藏、没服务过」是确定的事实，不是数据缺失");
+        }
+
+        @Test
+        @DisplayName("维度名与中文名：affinity / 熟识度")
+        void shouldExposeDimensionName() {
+            assertEquals(MatchingWeights.DIMENSION_AFFINITY, rule.dimension());
+            assertEquals("熟识度", rule.displayName());
+        }
+
+        private MatchingWeights weights() {
+            return new MatchingWeights(0.30D, 0.25D, 0.20D, 0.10D, 0.05D, 0.10D);
+        }
+    }
+
     /** 候选人快照构造器（默认值 = 「什么都没填」） */
     private static final class CandidateBuilder {
         private String regionCode;
@@ -583,6 +689,8 @@ class MatchingRuleTest {
         private final List<MatchingCandidate.AvailableSlot> slots = new java.util.ArrayList<>();
         private Map<String, Integer> departmentCounts = Map.of();
         private BigDecimal rating;
+        private org.company.nianglin.constant.FavoriteLevel favoriteLevel;
+        private int servedElderOrderCount;
 
         CandidateBuilder regionCode(String regionCode) {
             this.regionCode = regionCode;
@@ -619,9 +727,20 @@ class MatchingRuleTest {
             return this;
         }
 
+        CandidateBuilder favoriteLevel(org.company.nianglin.constant.FavoriteLevel favoriteLevel) {
+            this.favoriteLevel = favoriteLevel;
+            return this;
+        }
+
+        CandidateBuilder servedElderOrderCount(int servedElderOrderCount) {
+            this.servedElderOrderCount = servedElderOrderCount;
+            return this;
+        }
+
         MatchingCandidate build() {
             return new MatchingCandidate(301L, regionCode, serviceArea, longitude, latitude,
-                    List.copyOf(slots), departmentCounts, rating);
+                    List.copyOf(slots), departmentCounts, rating,
+                    favoriteLevel, servedElderOrderCount);
         }
     }
 

@@ -42,17 +42,46 @@ public class MatchingProperties {
     /** 距离权重 */
     private double distanceWeight = 0.20D;
 
-    /** 服务能力权重 */
-    private double skillWeight = 0.15D;
+    /** 服务能力权重（V3.9：0.15 → 0.10，腾出 0.05 给熟识度） */
+    private double skillWeight = 0.10D;
 
-    /** 评分权重 */
-    private double ratingWeight = 0.10D;
+    /** 评分权重（V3.9：0.10 → 0.05，腾出 0.05 给熟识度） */
+    private double ratingWeight = 0.05D;
+
+    /**
+     * 熟识度权重（V3.9）。
+     *
+     * <p>「这一家对这位陪诊员的真实关系」：指定为专属 / 收藏为常用 /
+     * 服务过本老人几单。它比 {@link #ratingWeight} 的「全网平均分」更可信，
+     * 所以 V3.9 新增这一维时从 {@code skill} 与 {@code rating} 各切一半，
+     * 而不是把五个权重等比压缩（等比压缩等于是说两者一样重要）。</p>
+     */
+    private double affinityWeight = 0.10D;
 
     /** 距离归一化的满量程（米）：距离达到该值时得分归 0 */
     private int distanceMaxMeters = 30_000;
 
     /** 服务能力归一化的满量程（单）：该科室完成数达到该值时得分归 1 */
     private int skillMaxOrders = 20;
+
+    /**
+     * 熟识度归一化的满量程（单）：服务过该老人的单数达到该值时，历史服务部分拿满。
+     *
+     * <p><b>为什么要与 {@link #skillMaxOrders} 分开配</b>：两者量级完全不同。
+     * 科室级样本量大（一个人可以在心血管内科做过 20 单），
+     * 而「同一位老人」场景下 3 单已经足够证明「熟」了 ——
+     * 套用同一个量程会让熟识度在小样本上恒为 0，等于这一维永远不生效。</p>
+     */
+    private int affinityMaxOrders = 3;
+
+    /**
+     * 每位老人可收藏的常用陪诊员上限（V3.9）。
+     *
+     * <p>不设上限时「把所有人都收藏一遍」会让熟识度对每个人恒为 0.7，
+     * <b>信号被自己稀释成噪音</b>，界面也渲染不下（首页那张横向卡要一屏能扫完）。
+     * 5 是「一位老人真正会复用的陪诊员数量」的量级。</p>
+     */
+    private int favoriteMaxPerElder = 5;
 
     /** 大厅候选集上限（超出时记 warn 日志，不静默截断） */
     private int hallCandidateLimit = 500;
@@ -80,16 +109,16 @@ public class MatchingProperties {
      */
     @PostConstruct
     void validate() {
-        double sum = regionWeight + timeWeight + distanceWeight + skillWeight + ratingWeight;
+        double sum = regionWeight + timeWeight + distanceWeight + skillWeight + ratingWeight + affinityWeight;
         if (Math.abs(sum - 1.0D) > 1e-6D) {
             throw new IllegalStateException(
-                    "nianglin.matching 的五个权重之和必须等于 1，当前为 " + sum
+                    "nianglin.matching 的六个权重之和必须等于 1，当前为 " + sum
                             + "（region=" + regionWeight + ", time=" + timeWeight
                             + ", distance=" + distanceWeight + ", skill=" + skillWeight
-                            + ", rating=" + ratingWeight + "）");
+                            + ", rating=" + ratingWeight + ", affinity=" + affinityWeight + "）");
         }
         if (regionWeight < 0 || timeWeight < 0 || distanceWeight < 0
-                || skillWeight < 0 || ratingWeight < 0) {
+                || skillWeight < 0 || ratingWeight < 0 || affinityWeight < 0) {
             throw new IllegalStateException("nianglin.matching 的权重不能为负");
         }
         if (distanceMaxMeters <= 0) {
@@ -100,11 +129,19 @@ public class MatchingProperties {
             throw new IllegalStateException(
                     "nianglin.matching.skill-max-orders 必须大于 0，当前为 " + skillMaxOrders);
         }
+        if (affinityMaxOrders <= 0) {
+            throw new IllegalStateException(
+                    "nianglin.matching.affinity-max-orders 必须大于 0，当前为 " + affinityMaxOrders);
+        }
+        if (favoriteMaxPerElder <= 0) {
+            throw new IllegalStateException(
+                    "nianglin.matching.favorite-max-per-elder 必须大于 0，当前为 " + favoriteMaxPerElder);
+        }
         if (hallCandidateLimit <= 0) {
             throw new IllegalStateException(
                     "nianglin.matching.hall-candidate-limit 必须大于 0，当前为 " + hallCandidateLimit);
         }
-        log.info("智能调度配置已加载 | 权重 区域={} 时间={} 距离={} 能力={} 评分={}",
-                regionWeight, timeWeight, distanceWeight, skillWeight, ratingWeight);
+        log.info("智能调度配置已加载 | 权重 区域={} 时间={} 距离={} 能力={} 评分={} 熟识={}",
+                regionWeight, timeWeight, distanceWeight, skillWeight, ratingWeight, affinityWeight);
     }
 }

@@ -49,6 +49,17 @@ public class CompanionMatchVO {
     @Schema(description = "评分维度得分（0–100）", example = "96")
     private Integer ratingScore;
 
+    /**
+     * 熟识度维度得分（V3.9）。
+     *
+     * <p>指定为专属 100 / 收藏为常用 70 / 未收藏但服务过该老人 `min(1, N/3)×50` /
+     * 都没有 0。它是<b>推荐优先级</b>而不是「已派人」：候选卡不得因此出现
+     * 「已指派」「已分配」「系统已锁定」之类文案（ADR-0016 决策 4）。</p>
+     */
+    @Schema(description = "熟识度维度得分（0–100）：指定为专属 100 / 收藏为常用 70 / "
+            + "未收藏但服务过该老人 min(1, N/3)×50 / 都没有 0", example = "100")
+    private Integer affinityScore;
+
     @Schema(description = "命中的推荐理由", example = "[\"同服务区域\",\"服务过该科室 12 单\"]")
     private List<String> reasons = new ArrayList<>();
 

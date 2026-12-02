@@ -568,6 +568,19 @@ metrics:
       - vo: CompanionMatchVO
         field: ratingScore
 
+  - key: matching.affinity_score
+    name: 熟识度维度得分
+    scope: 家属与该陪诊员之间**已存在的关系强度**（不是客观资质，是「这一家对他的真实评价」）
+    period: 单次匹配（收藏关系实时读表；历史单数**每次现算**）
+    source: family_elder_favorite_companion(level) + companion_order(companion_id, elder_id, status, arbitrate_flag)
+    formula: "指定为专属 = 100；收藏为常用 = 70；未收藏但服务过该老人 min(1, 单数 / affinity-max-orders) × 50（上限 50）；都没有 = 0 并进 mismatches（不是降级）"
+    caliberVersion: 1
+    endpoints:
+      - "GET /api/order/{id}/recommend-companions"
+    bindings:
+      - vo: CompanionMatchVO
+        field: affinityScore
+
   # ==================== 平台运营驾驶舱（V3.5） ====================
   # 区间口径：统计区间默认 30 天、最多 366 天、闭区间；
   # ⚠️ 订单类指标一律按 companion_order.create_time 过滤（与 M10 统计模块同一时间字段）；

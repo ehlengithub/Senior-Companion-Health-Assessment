@@ -3,6 +3,7 @@ package org.company.nianglin.service.impl;
 import lombok.extern.slf4j.Slf4j;
 import org.company.nianglin.config.MatchingProperties;
 import org.company.nianglin.constant.AuditStatus;
+import org.company.nianglin.constant.FavoriteLevel;
 import org.company.nianglin.constant.WorkStatus;
 import org.company.nianglin.entity.CompanionOrder;
 import org.company.nianglin.entity.CompanionProfile;
@@ -10,6 +11,7 @@ import org.company.nianglin.mapper.MatchingMapper;
 import org.company.nianglin.service.MatchingService;
 import org.company.nianglin.service.support.matching.DimensionResult;
 import org.company.nianglin.service.support.matching.DistanceMatchRule;
+import org.company.nianglin.service.support.matching.AffinityMatchRule;
 import org.company.nianglin.service.support.matching.LegacySlotParser;
 import org.company.nianglin.service.support.matching.MatchTarget;
 import org.company.nianglin.service.support.matching.MatchingCandidate;
@@ -35,6 +37,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * 智能调度的实现（V3.4 · FR-Service）。
@@ -78,14 +82,16 @@ public class MatchingServiceImpl implements MatchingService {
                 matchingProperties.getTimeWeight(),
                 matchingProperties.getDistanceWeight(),
                 matchingProperties.getSkillWeight(),
-                matchingProperties.getRatingWeight());
+                matchingProperties.getRatingWeight(),
+                matchingProperties.getAffinityWeight());
         // 规则是纯函数：配置由构造参数显式传入，不注入容器
         this.rules = List.of(
                 new RegionMatchRule(),
                 new TimeMatchRule(),
                 new DistanceMatchRule(matchingProperties.getDistanceMaxMeters()),
                 new SkillMatchRule(matchingProperties.getSkillMaxOrders()),
-                new RatingMatchRule());
+                new RatingMatchRule(),
+                new AffinityMatchRule(matchingProperties.getAffinityMaxOrders()));
     }
 
     /* ================================================================== */
@@ -115,6 +121,21 @@ public class MatchingServiceImpl implements MatchingService {
         Map<Long, List<MatchingCandidate.AvailableSlot>> slotsBy = loadSlots(ids);
         Map<Long, Map<String, Integer>> deptCountsBy = loadDepartmentCounts(ids);
         Map<Long, List<LocalDateTime>> inFlightBy = loadInFlightOrders(ids);
+        // 熟识度（V3.9）：收藏等级按「本单家属 × 本单老人」取，历史单数按本老人取。
+        // 两者都是「(老人, 陪诊员) 对」的属性，所以只能在这两条调用链里现取 ——
+        // 落表就是第二份真源（见 AffinityMatchRule 与 ADR-0026）。
+        // 这里所有候选对着**同一个**老人，一次批取即可。
+        //
+        // 订单没有 elderId 时（极旧的存量单 / 单测夹具）熟识度整休记 0，
+        // 不能把 null 丢给 List.of（会 NPE）或 SQL 的 IN（会静默无结果）。
+        Map<Long, FavoriteLevel> favoriteBy = Map.of();
+        Map<Long, Integer> servedBy = Map.of();
+        if (order.getElderId() != null) {
+            favoriteBy = loadFavoriteLevels(order.getFamilyId(),
+                    List.of(order.getElderId()), ids).getOrDefault(order.getElderId(), Map.of());
+            servedBy = loadElderOrderCounts(
+                    List.of(order.getElderId()), ids).getOrDefault(order.getElderId(), Map.of());
+        }
 
         MatchTarget target = toTarget(order);
         List<ScoredCandidate> scored = new ArrayList<>();
@@ -137,8 +158,9 @@ public class MatchingServiceImpl implements MatchingService {
 
             MatchingCandidate candidate = buildCandidate(row, companionId,
                     slotsBy.getOrDefault(companionId, List.of()),
-                    deptCountsBy.getOrDefault(companionId, Map.of()));
-
+                    deptCountsBy.getOrDefault(companionId, Map.of()),
+                    favoriteBy.get(companionId),
+                    servedBy.getOrDefault(companionId, 0));
             // ③ 区域
             if (!regionPasses(candidate, target)) {
                 continue;
@@ -189,10 +211,28 @@ public class MatchingServiceImpl implements MatchingService {
             // 结构化表没时段时回退解析自由文本（存量陪诊员的 available_time）
             slots = LegacySlotParser.parse(profile.getAvailableTime());
         }
-        MatchingCandidate candidate = buildCandidate(profile, companionId, slots,
-                loadDepartmentCounts(List.of(companionId)).getOrDefault(companionId, Map.of()));
+        Map<String, Integer> deptCounts =
+                loadDepartmentCounts(List.of(companionId)).getOrDefault(companionId, Map.of());
+
+        // ⚠️ 熟识度是「(老人, 陪诊员) 对」的属性，而这里**一个候选对着 N 个订单**，
+        // 每个订单的 elder_id / family_id 都不同。所以基础快照只建一次（时段与科室单数
+        // 与老人无关），熟识度两项则**按订单重建** —— 写错了会把「给 A 老人算的 5 单」
+        // 算到 B 老人的订单上。
+        //
+        // 但「按订单重建」不等于「按订单查库」：先把这 N 个订单牵涉到的
+        // (familyId, elderId) 去重批取两张 Map，循环里只查表、不再发 SQL。
+        // 否则大厅 500 单就是 1000 条 SQL —— 那是把内存分页换成了 N+1。
+        Map<Long, FavoriteLevel> favoriteCache = new HashMap<>();
+        Map<Long, Integer> servedCache = new HashMap<>();
+        preloadElderAffinity(orders, companionId, favoriteCache, servedCache);
+
+        MatchingCandidate base = buildCandidate(profile, companionId, slots, deptCounts,
+                null, 0);
 
         for (CompanionOrder order : orders) {
+            MatchingCandidate candidate = base.forElder(
+                    favoriteCache.get(order.getElderId()),
+                    servedCache.getOrDefault(order.getElderId(), 0));
             MatchingScore score = score(candidate, toTarget(order));
             Map<String, Double> dimensions = new LinkedHashMap<>();
             for (String dimension : MatchingWeights.DIMENSIONS) {
@@ -347,10 +387,118 @@ public class MatchingServiceImpl implements MatchingService {
         return map;
     }
 
+    /**
+     * 批量取「该家属为这些老人给这些陪诊员设的收藏等级」（V3.9 · 熟识度）。
+     *
+     * <p>按 {@code (familyId, elderId)} 取而不是只按 {@code elderId}：
+     * 收藏表的主键是三元组，同一老人若换过家属绑定，两份名单是两份 ——
+     * 别家家属的收藏不该影响本家属的候选排序。</p>
+     *
+     * <p>返回两层 Map（elderId → companionId → 等级），因为大厅方向是
+     * 「一个陪诊员 × N 个老人」；只返回单层会让调用方回到逐单查库。</p>
+     */
+    private Map<Long, Map<Long, FavoriteLevel>> loadFavoriteLevels(Long familyId,
+                                                                   List<Long> elderIds,
+                                                                   List<Long> companionIds) {
+        Map<Long, Map<Long, FavoriteLevel>> map = new HashMap<>();
+        if (familyId == null || elderIds.isEmpty() || companionIds.isEmpty()) {
+            return map;
+        }
+        for (Map<String, Object> row :
+                matchingMapper.selectFavoriteLevels(familyId, elderIds, companionIds)) {
+            Long elderId = longOf(row.get("elderId"));
+            Long companionId = longOf(row.get("companionId"));
+            FavoriteLevel level = FavoriteLevel.of(text(row.get("level")));
+            if (elderId == null || companionId == null || level == null) {
+                // 非法等级字面量：当成「未收藏」处理，不中途就断
+                continue;
+            }
+            map.computeIfAbsent(elderId, key -> new HashMap<>()).put(companionId, level);
+        }
+        return map;
+    }
+
+    /**
+     * 批量取「这些陪诊员各服务过这些老人几单」（V3.9 · 熟识度）。
+     *
+     * <p>口径见 {@link MatchingMapper#selectElderOrderCounts}：
+     * 已完成 + 已评价，<b>且排除仲裁判陪诊员有责的单</b>。</p>
+     *
+     * <p>返回两层 Map（elderId → companionId → 单数），理由同上。</p>
+     */
+    private Map<Long, Map<Long, Integer>> loadElderOrderCounts(List<Long> elderIds,
+                                                              List<Long> companionIds) {
+        Map<Long, Map<Long, Integer>> map = new HashMap<>();
+        if (elderIds.isEmpty() || companionIds.isEmpty()) {
+            return map;
+        }
+        for (Map<String, Object> row :
+                matchingMapper.selectElderOrderCounts(elderIds, companionIds)) {
+            Long elderId = longOf(row.get("elderId"));
+            Long companionId = longOf(row.get("companionId"));
+            Integer cnt = intOf(row.get("cnt"));
+            if (elderId == null || companionId == null || cnt == null) {
+                continue;
+            }
+            map.computeIfAbsent(elderId, key -> new HashMap<>()).put(companionId, cnt);
+        }
+        return map;
+    }
+
+    /**
+     * 大厅方向预载熟识度：把这批订单牵涉到的老人一次批取完。
+     *
+     * <p><b>固定 2 条 SQL，与订单数无关。</b>不预载的话循环里每单要发 2 条，
+     * 大厅候选集上限 500 就是 1000 条 —— 那是把内存分页换成了 N+1。</p>
+     *
+     * <p>收藏等级要按订单自己的 {@code familyId} 分组：一张单一个家属，
+     * 而熟识度是「哪个家属 ┗ 哪个老人 ┗ 哪个陪诊员」的三元取值。</p>
+     */
+    private void preloadElderAffinity(List<CompanionOrder> orders, Long companionId,
+                                     Map<Long, FavoriteLevel> favoriteCache,
+                                     Map<Long, Integer> servedCache) {
+        // 先把 elderId 去重（同一老人可能有多张单）
+        List<Long> elderIds = orders.stream()
+                .map(CompanionOrder::getElderId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (elderIds.isEmpty()) {
+            return;
+        }
+
+        Map<Long, Map<Long, Integer>> servedBy = loadElderOrderCounts(
+                elderIds, List.of(companionId));
+        for (Long elderId : elderIds) {
+            servedCache.put(elderId,
+                    servedBy.getOrDefault(elderId, Map.of()).getOrDefault(companionId, 0));
+        }
+
+        // 收藏按家属分组：一批订单可能来自多个家属（大厅是所有家属的单）
+        Map<Long, List<Long>> eldersByFamily = orders.stream()
+                .filter(o -> o.getFamilyId() != null && o.getElderId() != null)
+                .collect(Collectors.groupingBy(CompanionOrder::getFamilyId,
+                        Collectors.mapping(CompanionOrder::getElderId,
+                                Collectors.collectingAndThen(Collectors.toList(),
+                                        list -> list.stream().distinct().toList()))));
+        for (Map.Entry<Long, List<Long>> entry : eldersByFamily.entrySet()) {
+            Map<Long, Map<Long, FavoriteLevel>> levels = loadFavoriteLevels(
+                    entry.getKey(), entry.getValue(), List.of(companionId));
+            for (Long elderId : entry.getValue()) {
+                FavoriteLevel level = levels.getOrDefault(elderId, Map.of()).get(companionId);
+                if (level != null) {
+                    favoriteCache.put(elderId, level);
+                }
+            }
+        }
+    }
+
     /** 由查询行组装候选人快照 */
     private MatchingCandidate buildCandidate(Map<String, Object> row, Long companionId,
                                              List<MatchingCandidate.AvailableSlot> slots,
-                                             Map<String, Integer> departmentCounts) {
+                                             Map<String, Integer> departmentCounts,
+                                             FavoriteLevel favoriteLevel,
+                                             int servedElderOrderCount) {
         String regionCode = text(row.get("regionCode"));
         String serviceArea = text(row.get("serviceArea"));
         String availableTime = text(row.get("availableTime"));
@@ -367,13 +515,17 @@ public class MatchingServiceImpl implements MatchingService {
                 decimalOf(row.get("latitude")),
                 effectiveSlots,
                 departmentCounts,
-                decimalOf(row.get("score")));
+                decimalOf(row.get("score")),
+                favoriteLevel,
+                servedElderOrderCount);
     }
 
     /** 由陪诊员档案组装候选人快照（大厅方向） */
     private MatchingCandidate buildCandidate(CompanionProfile profile, Long companionId,
                                              List<MatchingCandidate.AvailableSlot> slots,
-                                             Map<String, Integer> departmentCounts) {
+                                             Map<String, Integer> departmentCounts,
+                                             FavoriteLevel favoriteLevel,
+                                             int servedElderOrderCount) {
         return new MatchingCandidate(
                 companionId,
                 profile.getServiceRegionCode(),
@@ -382,7 +534,9 @@ public class MatchingServiceImpl implements MatchingService {
                 profile.getLatitude(),
                 slots,
                 departmentCounts,
-                profile.getScore());
+                profile.getScore(),
+                favoriteLevel,
+                servedElderOrderCount);
     }
 
     /** 订单快照 */
@@ -413,6 +567,7 @@ public class MatchingServiceImpl implements MatchingService {
                 .setDistanceScore(score.dimensionPercent(MatchingWeights.DIMENSION_DISTANCE))
                 .setSkillScore(score.dimensionPercent(MatchingWeights.DIMENSION_SKILL))
                 .setRatingScore(score.dimensionPercent(MatchingWeights.DIMENSION_RATING))
+                .setAffinityScore(score.dimensionPercent(MatchingWeights.DIMENSION_AFFINITY))
                 .setReasons(score.reasons())
                 .setMismatches(score.mismatches())
                 .setNotes(score.notes());

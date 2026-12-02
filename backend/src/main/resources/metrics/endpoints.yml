@@ -102,6 +102,8 @@ endpoints:
       - matching.distance_score
       - matching.skill_score
       - matching.rating_score
+      # V3.9 第六维（熟识度）：顺序与 MatchingWeights.DIMENSIONS 一致
+      - matching.affinity_score
   - endpoint: "GET /api/admin/operations/overview"
     metrics:
       - operations.today_order_count

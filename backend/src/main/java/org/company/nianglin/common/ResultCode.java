@@ -127,6 +127,22 @@ public enum ResultCode {
      */
     COMPANION_NOT_ACCEPTING(2013, "当前处于休息中或离线，暂不可接单，请切回可接单"),
 
+    /**
+     * 常用陪诊员已达上限（V3.9）。
+     *
+     * <p>{@code nianglin.matching.favorite-max-per-elder}（默认 5）已满时抛出。
+     * <b>仅当目标不在名单里才可能抛</b> —— 已收藏的人改等级不受上限影响：
+     * 上限放在「是否已在名单」之后判断，否则「把一位老顾客从常用升为专属」
+     * 会因为名单满了而被拒。</p>
+     *
+     * <p>与它同一组但<b>不单独建码</b>的情形：「已收藏」与「收藏不存在」都按
+     * <b>幂等成功</b>处理，不报 {@code 409} ——
+     * {@code POST} / {@code DELETE} 是<b>集合操作</b>（加入名单 / 移出名单），
+     * 不是「创建记录」；报冲突会让前端弱网重试无法安全重发
+     * （同族纪律：下单 {@code X-Idempotency-Key}、聊天 {@code clientMsgId}）。</p>
+     */
+    FAVORITE_COMPANION_LIMIT(2014, "该老人的常用陪诊员已达上限"),
+
     /* ==================== 3xxx 陪诊订单 ==================== */
     ORDER_NOT_FOUND(3001, "订单不存在"),
     ORDER_STATUS_ILLEGAL(3002, "当前订单状态不允许该操作"),

@@ -196,6 +196,7 @@ bucket = TAKEN       其余（按时已服）
 | `matching.distance_score` | 距离维度得分 | 候选陪诊员与订单地址的直线距离匹配程度 | 单次匹配 | `companion_profile(longitude, latitude)` + `companion_order(longitude, latitude)` | `(1 − Haversine距离 / 满量程) × 100`；**无坐标时记 0 并标注「未填写坐标」，绝不按 (0,0) 推断** | 1 |
 | `matching.skill_score` | 服务能力维度得分 | 候选陪诊员在订单科室上的历史服务能力 | 单次匹配（数据来自历史累计） | `companion_order(companion_id, department, status)` | `该科室已完成单数 / 满量程 × 100`，上限 100 | 1 |
 | `matching.rating_score` | 评分维度得分 | 候选陪诊员的平均评分归一化后的得分 | 单次匹配（数据来自历史累计） | `companion_profile(score, user_id)` | `score / 5 × 100`；无有效评分时记 0 并降级标注 | 1 |
+| `matching.affinity_score` | 熟识度维度得分 | 家属与该陪诊员之间**已存在的关系强度**（不是客观资质，是「这一家对他的真实评价」） | 单次匹配（收藏关系实时读表；历史单数**每次现算**） | `family_elder_favorite_companion(level)` + `companion_order(companion_id, elder_id, status, arbitrate_flag)` | 指定为专属=100；收藏为常用=70；未收藏但服务过该老人 `min(1, 单数 / affinity-max-orders) × 50`（上限 50）；都没有=0 并进 mismatches（**不是降级**） | 1 |
 
 #### 两条容易被忽略的规则
 

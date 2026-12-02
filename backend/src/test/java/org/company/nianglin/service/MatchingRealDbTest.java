@@ -1,12 +1,15 @@
 package org.company.nianglin.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import org.company.nianglin.constant.FavoriteLevel;
 import org.company.nianglin.constant.OrderStatus;
 import org.company.nianglin.constant.RoleConstants;
 import org.company.nianglin.entity.CompanionOrder;
 import org.company.nianglin.entity.CompanionProfile;
+import org.company.nianglin.entity.FamilyElderFavoriteCompanion;
 import org.company.nianglin.mapper.CompanionOrderMapper;
 import org.company.nianglin.mapper.CompanionProfileMapper;
+import org.company.nianglin.mapper.FamilyElderFavoriteCompanionMapper;
 import org.company.nianglin.security.LoginUser;
 import org.company.nianglin.vo.CompanionMatchVO;
 import org.company.nianglin.vo.OrderRecommendVO;
@@ -79,6 +82,9 @@ class MatchingRealDbTest {
 
     @Autowired
     private CompanionOrderMapper orderMapper;
+
+    @Autowired
+    private FamilyElderFavoriteCompanionMapper favoriteMapper;
 
     @BeforeEach
     void loginAsFamily() {
@@ -285,6 +291,90 @@ class MatchingRealDbTest {
     }
 
     /* ================================================================== */
+    /* 3.5 熟识度（V3.9）                                                 */
+    /* ================================================================== */
+
+    @Test
+    @DisplayName("收藏某人前后：该人 affinityScore 从 0 变正，且排名不下降")
+    void favoriteShouldRaiseAffinityScoreAndRank() {
+        // 找一个有候选的待接单订单
+        CompanionOrder order = null;
+        OrderRecommendVO before = null;
+        for (CompanionOrder candidateOrder : pendingOrders()) {
+            OrderRecommendVO result = matchingService.recommendCompanions(candidateOrder, 20);
+            if (result != null && result.getCandidates() != null && !result.getCandidates().isEmpty()) {
+                order = candidateOrder;
+                before = result;
+                break;
+            }
+        }
+        assertNotNull(order, "前提失效：库里没有任何「有候选」的待接单订单，本用例无从验证");
+
+        // 选最后一名作为被收藏人：排名变化才明显（最后一名变第一才看得清）
+        List<CompanionMatchVO> candidates = before.getCandidates();
+        CompanionMatchVO targetCompanion = candidates.get(candidates.size() - 1);
+        Long companionId = targetCompanion.getCompanionId();
+        int rankBefore = rankOf(candidates, companionId);
+        int affinityBefore = targetCompanion.getAffinityScore() == null
+                ? 0 : targetCompanion.getAffinityScore();
+
+        FamilyElderFavoriteCompanion row = new FamilyElderFavoriteCompanion();
+        row.setFamilyId(order.getFamilyId());
+        row.setElderId(order.getElderId());
+        row.setCompanionId(companionId);
+        row.setLevel(FavoriteLevel.PRIMARY.name());
+        favoriteMapper.insert(row);
+
+        try {
+            OrderRecommendVO after = matchingService.recommendCompanions(order, 20);
+            List<CompanionMatchVO> afterCandidates = after.getCandidates();
+
+            CompanionMatchVO afterCompanion = afterCandidates.stream()
+                    .filter(c -> companionId.equals(c.getCompanionId()))
+                    .findFirst().orElse(null);
+            assertNotNull(afterCompanion, "被收藏人应当仍在候选列表里（收藏不改变过滤链）");
+
+            int affinityAfter = afterCompanion.getAffinityScore() == null
+                    ? 0 : afterCompanion.getAffinityScore();
+            assertEquals(0, affinityBefore,
+                    "前提失效：此人本来就有熟识度得分，不能用来验证「从 0 变正」");
+            assertEquals(100, affinityAfter,
+                    "指定为专属必须让熟识度变成满分 100（实际 " + affinityAfter + "）");
+
+            int rankAfter = rankOf(afterCandidates, companionId);
+            assertTrue(rankAfter <= rankBefore,
+                    "收藏后排名不得下降：before=" + rankBefore + " after=" + rankAfter);
+
+            assertTrue(searchAny(afterCompanion.getReasons(), "专属"),
+                    "理由里要出现「专属」，实际：" + afterCompanion.getReasons());
+        } finally {
+            // 物理清理：这张表没有 deleted 列，收藏是用户偏好不是审计数据
+            favoriteMapper.delete(Wrappers.<FamilyElderFavoriteCompanion>lambdaQuery()
+                    .eq(FamilyElderFavoriteCompanion::getFamilyId, order.getFamilyId())
+                    .eq(FamilyElderFavoriteCompanion::getElderId, order.getElderId())
+                    .eq(FamilyElderFavoriteCompanion::getCompanionId, companionId));
+        }
+    }
+
+    @Test
+    @DisplayName("熟识度六维都在：每一条候选的 affinityScore 不为 null")
+    void everyCandidateShouldCarryAffinityScore() {
+        boolean checked = false;
+        for (CompanionOrder order : pendingOrders()) {
+            for (CompanionMatchVO candidate : matchingService.recommendCompanions(order, 5).getCandidates()) {
+                assertNotNull(candidate.getAffinityScore(),
+                        "熟识度得分不能为 null（V3.9 六维之六）：companionId="
+                                + candidate.getCompanionId());
+                checked = true;
+            }
+            if (checked) {
+                break;
+            }
+        }
+        assertTrue(checked, "前提失效：一条候选都没算出来，上一条断言等于空跑");
+    }
+
+    /* ================================================================== */
     /* 工具                                                                */
     /* ================================================================== */
 
@@ -301,5 +391,23 @@ class MatchingRealDbTest {
             return false;
         }
         return DISTRICT_TO_CODE.keySet().stream().anyMatch(text::contains);
+    }
+
+    /** 某人在候选列表里的名次（0 起）；不在列表返回 {@link Integer#MAX_VALUE} */
+    private static int rankOf(List<CompanionMatchVO> candidates, Long companionId) {
+        for (int i = 0; i < candidates.size(); i++) {
+            if (companionId.equals(candidates.get(i).getCompanionId())) {
+                return i;
+            }
+        }
+        return Integer.MAX_VALUE;
+    }
+
+    /** 理由列表里是否有任意一条包含关键词 */
+    private static boolean searchAny(List<String> reasons, String keyword) {
+        if (reasons == null) {
+            return false;
+        }
+        return reasons.stream().anyMatch(r -> r != null && r.contains(keyword));
     }
 }

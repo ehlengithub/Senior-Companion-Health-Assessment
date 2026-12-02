@@ -42,7 +42,7 @@ class MatchingWeightConfigTest {
     /* ================================================================== */
 
     @Test
-    @DisplayName("默认权重 0.30/0.25/0.20/0.15/0.10 之和为 1，启动校验通过")
+    @DisplayName("默认权重 0.30/0.25/0.20/0.10/0.05/0.10 之和为 1，启动校验通过")
     void defaultWeightsShouldPassValidation() {
         MatchingProperties properties = new MatchingProperties();
 
@@ -50,13 +50,14 @@ class MatchingWeightConfigTest {
 
         double sum = properties.getRegionWeight() + properties.getTimeWeight()
                 + properties.getDistanceWeight() + properties.getSkillWeight()
-                + properties.getRatingWeight();
-        assertEquals(1.0D, sum, 1e-9D, "五个权重之和必须正好是 1");
+                + properties.getRatingWeight() + properties.getAffinityWeight();
+        assertEquals(1.0D, sum, 1e-9D, "六个权重之和必须正好是 1");
         assertEquals(0.30D, properties.getRegionWeight(), 1e-9D);
         assertEquals(0.25D, properties.getTimeWeight(), 1e-9D);
         assertEquals(0.20D, properties.getDistanceWeight(), 1e-9D);
-        assertEquals(0.15D, properties.getSkillWeight(), 1e-9D);
-        assertEquals(0.10D, properties.getRatingWeight(), 1e-9D);
+        assertEquals(0.10D, properties.getSkillWeight(), 1e-9D);
+        assertEquals(0.05D, properties.getRatingWeight(), 1e-9D);
+        assertEquals(0.10D, properties.getAffinityWeight(), 1e-9D);
     }
 
     @Test
@@ -89,7 +90,7 @@ class MatchingWeightConfigTest {
     @DisplayName("权重和不足 1 → 同样启动失败（不静默归一化）")
     void tooSmallWeightSumShouldFailFast() {
         MatchingProperties properties = new MatchingProperties();
-        properties.setRatingWeight(0.05D); // 和变成 0.95
+        properties.setRatingWeight(0.02D); // 和变成 0.97
 
         IllegalStateException ex = assertThrows(IllegalStateException.class, properties::validate);
 
@@ -105,8 +106,9 @@ class MatchingWeightConfigTest {
         properties.setRegionWeight(-0.10D);
         properties.setTimeWeight(0.35D);
         properties.setDistanceWeight(0.25D);
-        properties.setSkillWeight(0.25D);
-        properties.setRatingWeight(0.25D);
+        properties.setSkillWeight(0.20D);
+        properties.setRatingWeight(0.20D);
+        properties.setAffinityWeight(0.10D);
 
         IllegalStateException ex = assertThrows(IllegalStateException.class, properties::validate);
 
@@ -161,7 +163,7 @@ class MatchingWeightConfigTest {
     @Test
     @DisplayName("MatchingWeights.isNormalized() 与 sum() 口径一致：和为 1 → 合法")
     void normalizedShouldFollowSum() {
-        MatchingWeights weights = new MatchingWeights(0.30D, 0.25D, 0.20D, 0.15D, 0.10D);
+        MatchingWeights weights = new MatchingWeights(0.30D, 0.25D, 0.20D, 0.10D, 0.05D, 0.10D);
 
         assertEquals(1.0D, weights.sum(), 1e-9D);
         assertTrue(weights.isNormalized(), "和为 1 必须判定为已归一");
@@ -170,7 +172,7 @@ class MatchingWeightConfigTest {
     @Test
     @DisplayName("MatchingWeights.isNormalized() 与 sum() 口径一致：和不为 1 → 不合法")
     void notNormalizedShouldFollowSum() {
-        MatchingWeights broken = new MatchingWeights(0.50D, 0.25D, 0.20D, 0.15D, 0.10D);
+        MatchingWeights broken = new MatchingWeights(0.50D, 0.25D, 0.20D, 0.10D, 0.05D, 0.10D);
 
         assertEquals(1.20D, broken.sum(), 1e-9D);
         assertFalse(broken.isNormalized(), "和不为 1 必须判定为未归一");
@@ -186,10 +188,78 @@ class MatchingWeightConfigTest {
                 properties.getTimeWeight(),
                 properties.getDistanceWeight(),
                 properties.getSkillWeight(),
-                properties.getRatingWeight());
+                properties.getRatingWeight(),
+                properties.getAffinityWeight());
 
         assertTrue(weights.isNormalized());
-        assertEquals(5, weights.asMap().size(), "权重表必须覆盖全部五个维度");
+        assertEquals(6, weights.asMap().size(), "权重表必须覆盖全部六个维度（V3.9 新增熟识）");
         assertEquals(0.30D, weights.asMap().get(MatchingWeights.DIMENSION_REGION), 1e-9D);
+        assertEquals(0.10D, weights.asMap().get(MatchingWeights.DIMENSION_AFFINITY), 1e-9D);
+    }
+
+    /* ================================================================== */
+    /* 5. V3.9 熟识度：权重来源与两个新量程                                 */
+    /* ================================================================== */
+
+    @Test
+    @DisplayName("V3.9 默认权重：skill 0.15→0.10、rating 0.10→0.05，腾出 0.10 给 affinity")
+    void affinityWeightShouldComeFromSkillAndRating() {
+        MatchingProperties properties = new MatchingProperties();
+
+        // 区域 / 时间 / 距离三个「履约可行性」维度不让位
+        assertEquals(0.30D, properties.getRegionWeight(), 1e-9D);
+        assertEquals(0.25D, properties.getTimeWeight(), 1e-9D);
+        assertEquals(0.20D, properties.getDistanceWeight(), 1e-9D);
+        // 被削弱的两个：都回答「靠不靠谱」，而熟识度更可信
+        assertEquals(0.10D, properties.getSkillWeight(), 1e-9D);
+        assertEquals(0.05D, properties.getRatingWeight(), 1e-9D);
+        assertEquals(0.10D, properties.getAffinityWeight(), 1e-9D);
+    }
+
+    @Test
+    @DisplayName("熟识度两个新量程默认合法：affinity-max-orders=3、favorite-max-per-elder=5")
+    void affinityScalesShouldHaveDefaults() {
+        MatchingProperties properties = new MatchingProperties();
+
+        assertEquals(3, properties.getAffinityMaxOrders(),
+                "本老人场景下 3 单已足够证明「熟」，不应复用 skill 的 20");
+        assertEquals(5, properties.getFavoriteMaxPerElder());
+    }
+
+    @Test
+    @DisplayName("affinity-max-orders <= 0 → 启动失败，消息含配置键名")
+    void nonPositiveAffinityMaxOrdersShouldFailFast() {
+        MatchingProperties properties = new MatchingProperties();
+        properties.setAffinityMaxOrders(0);
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class, properties::validate);
+
+        assertTrue(ex.getMessage().contains("affinity-max-orders"),
+                "错误消息要指明是哪个配置项：" + ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("favorite-max-per-elder <= 0 → 启动失败，消息含配置键名")
+    void nonPositiveFavoriteMaxPerElderShouldFailFast() {
+        MatchingProperties properties = new MatchingProperties();
+        properties.setFavoriteMaxPerElder(-1);
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class, properties::validate);
+
+        assertTrue(ex.getMessage().contains("favorite-max-per-elder"),
+                "错误消息要指明是哪个配置项：" + ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("熟识度权重为负 → 启动失败（先凑回和为 1，让校验走到「负数」那一步）")
+    void negativeAffinityWeightShouldFailFast() {
+        MatchingProperties properties = new MatchingProperties();
+        properties.setAffinityWeight(-0.10D);
+        properties.setRegionWeight(0.50D);
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class, properties::validate);
+
+        assertTrue(ex.getMessage().contains("不能为负"),
+                "错误消息要说明是权重为负：" + ex.getMessage());
     }
 }

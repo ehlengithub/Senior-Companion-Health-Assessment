@@ -251,3 +251,19 @@ V3.7 的家属智能助手**不改动**本 ADR 确立的匹配引擎：
 - 「推荐 ≠ 派单」（决策 4）同样延续：助手输出**不得**出现「已指派」「已分配」「自动派单」。
 
 助手侧的边界、护栏与降级口径见 [ADR-0020](0020-assistant-boundary-and-recommendation-guardrail.md)。
+
+---
+
+## 十、后续影响（V3.9 常用陪诊员收藏）
+
+V3.9 在五维基础上新增第六维 `affinity`（熟识度），并新增收藏表
+`family_elder_favorite_companion`。本 ADR 的全部结论**继续成立且被强化**：
+
+- **决策 3（可解释）** 不变量：新维度同样自带 `reason`，且 0 分一律进 `mismatches`
+  而**不**写 `notes` —— 「没收藏、没服务过」是确列的事实，不是数据缺失。
+- **决策 4（推荐 ≠ 派单）** 不变：收藏只改排序，不写 `companion_order.companion_id`，
+  不新增第二条改变订单归属的路径（唯一入口仍是 `AdminServiceImpl#reassign`）。
+- **「权重之和 = 1 启动期硬校验」** 不变，只从五项变六项。
+
+维度集合从五变六，但**引擎不变**：规则仍是无数 Spring 上下文的纯函数，权重仍配置化，
+每条候选仍必须说得出理由。详见 [ADR-0026](0026-favorite-companion-affinity.md)。
