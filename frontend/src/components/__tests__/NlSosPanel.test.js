@@ -73,6 +73,13 @@ describe('NlSosPanel 一键 SOS 紧急求助组件', () => {
 
     expect(wrapper.find('.el-dialog-stub').exists()).toBe(false)
 
+    // 诚实告知边界：本铃声只在本设备发声，不能写成「已通知家属 / 已呼叫急救」
+    // （一期没有对应后端通道，写错会让老人在真实跌倒时误以为已有人来）
+    const note = wrapper.find('.sos-card__note')
+    expect(note.exists()).toBe(true)
+    expect(note.text()).toContain('仅在本设备发声')
+    expect(note.text()).toContain('不会自动通知家属或急救机构')
+
     await wrapper.find('.sos-card__trigger').trigger('click')
     expect(wrapper.find('.el-dialog-stub').exists()).toBe(true)
     expect(wrapper.text()).toContain('紧急求助铃声提醒中')
