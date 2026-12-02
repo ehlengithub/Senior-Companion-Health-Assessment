@@ -1,5 +1,6 @@
 package org.company.nianglin.service.impl;
 
+import org.company.nianglin.service.support.metrics.Ratios;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.company.nianglin.common.DateRange;
@@ -86,7 +87,7 @@ public class CompanionStatisticsServiceImpl implements CompanionStatisticsServic
                 .setServiceDurationMinutes((int) longOf(stats, "serviceMinutes"))
                 // 分母只算「已完成 + 已取消」：被拒的单从未进入履约，
                 // 把它算进分母会让陪诊员凭空少一分完成率
-                .setCompletionRate(ChartDataVO.percent(completed, completed + cancelled))
+                .setCompletionRate(Ratios.doneOfDonePlusCancelled(completed, cancelled))
                 .setAverageScore(averageScore(companionId))
                 // 收口 B · P2-3：periodIncome 是 companion.income.actual_income 的别名，
                 // 两者取同一条 selectOrderStats 的 income 列，禁止在此另算一套。
@@ -211,8 +212,8 @@ public class CompanionStatisticsServiceImpl implements CompanionStatisticsServic
                 .setTotalServedElderCount((int) longOf(stats, "totalServedElderCount"))
                 // 没有 ARRIVE 打卡的订单视为不准时：没打卡本身就是履约问题，
                 // 不能因为「没记录」反而算成准时
-                .setPunctualityRate(ChartDataVO.percent(onTime, accepted))
-                .setTotalCompletionRate(ChartDataVO.percent(totalCompleted, totalCompleted + totalCancelled))
+                .setPunctualityRate(Ratios.onTimeOfDone(onTime, accepted))
+                .setTotalCompletionRate(Ratios.doneOfDonePlusCancelled(totalCompleted, totalCancelled))
                 .setTotalServiceDurationMinutes((int) longOf(stats, "totalServiceMinutes"))
                 .setExpertise(expertise(companionId));
     }

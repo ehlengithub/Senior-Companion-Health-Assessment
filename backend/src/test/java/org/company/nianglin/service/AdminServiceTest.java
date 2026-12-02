@@ -25,6 +25,8 @@ import org.company.nianglin.mapper.SysUserMapper;
 import org.company.nianglin.security.LoginUser;
 import org.company.nianglin.security.SecurityProperties;
 import org.company.nianglin.security.TokenStore;
+import org.company.nianglin.service.support.OrderTransitionService;
+import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.service.impl.AdminServiceImpl;
 import org.company.nianglin.service.support.OperLogRecorderImpl;
 import org.company.nianglin.service.support.UserNameResolver;
@@ -114,6 +116,13 @@ class AdminServiceTest {
     @Mock
     private OrderReadMapper orderReadMapper;
 
+    /** 订单读取口径（ADR-0025 收口）——列表装配只问它 */
+    private OrderView orderView;
+
+    /** 状态写入唯一入口（ADR-0010）——封禁陪诊员放回大厅经它 */
+    @Mock
+    private OrderTransitionService orderTransitionService;
+
     @Mock
     private OrderRejectLogMapper orderRejectLogMapper;
 
@@ -143,12 +152,13 @@ class AdminServiceTest {
     @BeforeEach
     void setUp() {
         MybatisLambdaCache.warmUp();
+        orderView = new OrderView(orderReadMapper, companionProfileMapper, userNameResolver);
         service = new AdminServiceImpl(auditRecordMapper, companionProfileMapper, sysUserMapper,
                 complaintMapper, orderMapper, operLogMapper,
                 new OperLogRecorderImpl(operLogMapper, userNameResolver), adminReadMapper, orderReadMapper,
                 orderRejectLogMapper, null, fulfillmentEventMapper,
                 messageService, orderService, userNameResolver, passwordEncoder, securityProperties,
-                tokenStore, new ObjectMapper(), null);
+                tokenStore, new ObjectMapper(), null, orderView, orderTransitionService);
         loginAsAdmin();
     }
 

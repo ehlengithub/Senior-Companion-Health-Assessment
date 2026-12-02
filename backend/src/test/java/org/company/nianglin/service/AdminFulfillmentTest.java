@@ -12,7 +12,11 @@ import org.company.nianglin.entity.ElderProfile;
 import org.company.nianglin.exception.BusinessException;
 import org.company.nianglin.mapper.AdminReadMapper;
 import org.company.nianglin.mapper.CompanionOrderMapper;
+import org.company.nianglin.mapper.CompanionProfileMapper;
 import org.company.nianglin.mapper.OrderReadMapper;
+import org.company.nianglin.service.support.UserNameResolver;
+import org.company.nianglin.service.support.OrderTransitionService;
+import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.service.impl.AdminServiceImpl;
 import org.company.nianglin.support.MybatisLambdaCache;
 import org.company.nianglin.vo.AdminFulfillmentRiskItemVO;
@@ -78,15 +82,29 @@ class AdminFulfillmentTest {
     @Mock
     private OrderReadMapper orderReadMapper;
 
+    @Mock
+    private CompanionProfileMapper companionProfileMapper;
+
+    /** 真实实现：本类要验的正是「列表是否脱敏」，mock 掉等于把被测对象掏空 */
+    private OrderView orderView;
+
+    /** 状态写入唯一入口（ADR-0010）——封禁陪诊员放回大厅经它 */
+    @Mock
+    private OrderTransitionService orderTransitionService;
+
+    private UserNameResolver userNameResolver;
+
     private AdminServiceImpl service;
 
     @BeforeEach
     void setUp() {
         MybatisLambdaCache.warmUp();
+        userNameResolver = new UserNameResolver(null, null);
+        orderView = new OrderView(orderReadMapper, companionProfileMapper, userNameResolver);
         // 未用到的依赖传 null：本类只走计数与风险列表两条只读路径
         service = new AdminServiceImpl(null, null, null, null, orderMapper, null,
                 null, adminReadMapper, orderReadMapper, null, null, null, null, null,
-                null, null, null, null, new ObjectMapper(), null);
+                null, null, null, null, new ObjectMapper(), null, orderView, orderTransitionService);
     }
 
     /* ================================================================== */

@@ -1,5 +1,6 @@
 package org.company.nianglin.vo;
 
+import org.company.nianglin.service.support.metrics.Ratios;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.experimental.Accessors;
@@ -160,8 +161,9 @@ public class MedicationCalendarVO {
                 .setLateTakenCount(lateTaken)
                 .setMissedCount(missed)
                 .setPendingCount(pending)
-                // 补记算「曾经漏过」：漏服率分母 = missed + lateTaken（收口 B · P0-8）
-                .setMissedRate(rate(missed + lateTaken, total));
+                // 补记算「曾经漏过」——与 MedicationBucketSql.PREDICATE_MISSED 同一口径，
+                // 渲染也不再自算 BigDecimal（原先本处 % 算法与 ChartDataVO.percent 并列存在）
+                .setMissedRate(Ratios.medicationMissed(missed + lateTaken, total));
 
         return new MedicationCalendarVO()
                 .setElderId(elderId)
@@ -180,12 +182,6 @@ public class MedicationCalendarVO {
      * 接口不该让前端为它写特例。</p>
      */
     private static String rate(int missed, int total) {
-        if (total <= 0) {
-            return "0.00%";
-        }
-        return BigDecimal.valueOf(missed)
-                .multiply(BigDecimal.valueOf(100))
-                .divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP)
-                .toPlainString() + "%";
+        return Ratios.medicationMissed(missed, total);
     }
 }

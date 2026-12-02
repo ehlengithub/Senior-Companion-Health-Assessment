@@ -91,6 +91,9 @@ FROM (
 | `MedicationBucketParityTest` | 结构 | 反射读出**真正下发的 SQL 文本**：共享表达式恰好出现一次；三个计数都从 `bucket` 派生；旧写法已清除 |
 | `StatisticsMapperMedicationFixTest` | 真库 | SQL 聚合 == Java 逐条分桶；`三桶之和 == 总数` |
 
+> ⚠️ 2026-12-02 复查发现：本 ADR 声称的「SQL 侧也只有一处」当时**只对了一半**。
+> 详见文末「SQL 侧落地缺口」。
+
 ### 4. 口径变更的规矩
 
 改口径 = 改公式 + 升 `caliberVersion` + 在指标字典的变更记录留一行，**不改写历史数据**。
@@ -129,3 +132,100 @@ FROM (
 | 把 SQL 的 `CASE_BUCKET` 换回旧写法 | `MedicationBucketParityTest` 变红（共享表达式不再出现 / 旧写法检出） |
 
 实测：删分支后真库 parity 测试报 **`expected: <576> but was: <342>`** —— 正是那 234 条（179 + 55）漏服行。闸门是真的。
+
+---
+
+## 2026-12-02 · SQL 侧落地缺口
+
+### 背景：ADR 说「只写一份」，代码里写了五份
+
+上文的「一条 SQL 里只出现一次判定」描述的是**单条 SQL 内部**的结构：
+内层算 `bucket`，外层从同一个 `bucket` 派生三个计数。这一点是成立的。
+
+但 ADR 没回答另一个问题：**这种「内层子查询 + 外层派生」的写法要重复多少次？**
+复查答案是 **5 段**：
+
+| 位置 | 用途 |
+|---|---|
+| `StatisticsMapper#selectDailyMedicationCounts` | M10 漏服日趋势 |
+| `OperationsMapper#selectDailyMedicationTrend` | 运营驾驶舱用药趋势 |
+| `OperationsMapper#selectMissedMedicationCount` | 异常中心漏服数 |
+| `OperationsMapper#selectRecentMissedOrders` | 漏服处理入口定位 |
+| `OperationsMapper#selectMedicationAggregates` | 用药任务数 / 漏服率聚合 |
+| `ElderHealthReadMapper#selectMedicationBucketsByElder` × 2 | 老人健康区间 / 今日 |
+
+每段都手写了外层派生：
+
+```sql
+SUM(CASE WHEN bucket = 'TAKEN' THEN 1 ELSE 0 END) AS taken,
+SUM(CASE WHEN bucket IN ('MISSED', 'LATE_TAKEN') THEN 1 ELSE 0 END) AS missed,   ← 手写 5 遍
+SUM(CASE WHEN bucket = 'PENDING' THEN 1 ELSE 0 END) AS pending
+```
+
+`bucket IN ('MISSED','LATE_TAKEN')` —— 「补记也算漏过」这个唯一契约 —— 在 5 处被**重新键入**了 5 遍。
+
+### 为什么当时没被发现
+
+`MedicationBucketParityTest` 只反射读了 `StatisticsMapper#selectDailyMedicationCounts` **一个方法**。
+另外 4 段怎么漂都不会让测试变红。
+
+这是与 ADR-0010 同一类错误：**验证标准只盖住了样例，没盖住面**。
+一条断言「共享表达式恰好出现一次」写在**一个方法**上时，它保证的只是那个方法。
+
+### 决策：把派生片段也变成共享常量
+
+`MedicationBucketSql` 新增：
+
+| 常量 | 内容 |
+|---|---|
+| `PREDICATE_MISSED` | `bucket IN ('MISSED','LATE_TAKEN')` —— 谓词形式，供 `WHERE` 与 `CASE WHEN` 共用 |
+| `COUNT_TAKEN` / `COUNT_MISSED` / `COUNT_MISSED_ONLY` / `COUNT_LATE_TAKEN` / `COUNT_PENDING` | 五个单桶计数列 |
+| `SELECT_BUCKET_COLUMNS` | 三桶列组（补记计入 missed），运营口径 |
+| `SELECT_BUCKET_COLUMNS_SPLIT` | 四列组（`lateTaken` 单独一列），老人口径 |
+| `SELECT_BUCKET_COLUMNS_COALESCED` | 三桶列组 + `COALESCE`，聚合到大盘用 |
+
+七处 SQL 改为引用常量，手写谓词归零。
+
+### 为什么提供「列组」而不是只提供单列
+
+Java 文本块的开引号后面**必须换行**，所以在行中间插一个常量会直接造成语法错误。
+把整行作为**一个**常量提供，调用点只需在行首插入一次：
+
+```java
+@Select("""
+        SELECT d, COUNT(*) AS total,
+               """ + MedicationBucketSql.SELECT_BUCKET_COLUMNS + """
+        FROM (
+          SELECT DATE_FORMAT(plan_time, '%Y-%m-%d') AS d,
+        """ + MedicationBucketSql.CASE_BUCKET + """
+          AS bucket FROM medication_task ...
+        ) t GROUP BY d
+        """)
+```
+
+同时常量末尾带 `\n` —— 否则文本块会拼出 `... AS pendingFROM (` 这种非法 SQL
+（这个坑在本次重构中真踩了一次，被真库测试 `ElderHealthReadMapperTest` 担下）。
+
+### 验证标准（补齐后）
+
+`MedicationBucketParityTest` 从「测 1 个方法」扩到「测 7 个方法」：
+
+- [x] 全部 7 处：共享 `CASE_BUCKET` 各恰好出现一次
+- [x] 全部 7 处：**剔除共享常量后**不再含手写的 `bucket IN (...)` / `bucket = 'TAKEN'` / `bucket = 'LATE_TAKEN'`
+      （剔除这一步必不可少 —— 否则会把共享常量本身误判成手写）
+- [x] 原 M10 三条断言保留（其中两条改为断言列组常量已注入）
+
+### 遗留取舍
+
+**老人口径保留了独立的 `lateTaken` 列**，运营口径把它并入 `missed`。
+两者不是矛盾而是两种问题：
+
+- 家属要分清「补了」与「一直没服」 → 必须分开；
+- 漏服率要的是「曾经漏过」的总量 → 必须合一。
+
+关键是两者**都从同一个 `bucket` 派生**（`SELECT_BUCKET_COLUMNS_SPLIT` 与
+`SELECT_BUCKET_COLUMNS` 共用 `COUNT_*`），所以不会互相矛盾。
+
+**前端同样收口**：四桶判定原先在两个 `.vue` 里各写一遍（另有一个触达等级又把它重编码一次），
+现统一到 `frontend/src/utils/medicationBucket.js`，`MedicationBucket` 的判定顺序在那里有第二份实现
+——这是**有意的重复**：前后端是两个进程，无法共享代码，只能靠两侧测试对齐。

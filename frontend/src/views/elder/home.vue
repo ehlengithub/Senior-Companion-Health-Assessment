@@ -26,6 +26,7 @@ import { getProfile } from '@/api/user'
 import { listMyOrders } from '@/api/order'
 import { getTodayTasks } from '@/api/medication'
 import { formatVisitTime, formatMoney, formatTime } from '@/utils/format'
+import { orderStatusText } from '@/utils/labels'
 
 const router = useRouter()
 const appStore = useAppStore()
@@ -434,7 +435,7 @@ function goMedication() {
             </div>
           </div>
           <span class="nl-caption nl-text-weak desktop-orders__comp">
-            {{ o.companionName ? `陪诊员：${o.companionName}` : '待接单' }}
+            {{ o.companionName ? `陪诊员：${o.companionName}` : orderStatusText('PENDING') }}
           </span>
           <span class="is-num desktop-orders__fee">{{ formatMoney(o.fee) }}</span>
           <el-button v-if="o.companionName" type="primary" plain @click="router.push(`/chat/${o.id}`)">查看沟通（只读）</el-button>

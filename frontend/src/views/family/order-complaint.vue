@@ -24,6 +24,7 @@ import { getOrder } from '@/api/order'
 import { createComplaint, listMyComplaints } from '@/api/review'
 import { uploadFile } from '@/api/file'
 import { formatVisitTime, formatMoney, formatDateTime } from '@/utils/format'
+import { useOrderGuard } from '@/composables/useOrderGuard'
 
 const route = useRoute()
 const router = useRouter()
@@ -183,15 +184,10 @@ function selectType(value) {
 /**
  * URL 里的订单 id 与页面正在展示的订单 id 是否一致。
  *
- * 路由复用组件实例时存在一个竞态窗口：URL 已经换成 B，详情还没回来，
- * 页面显示的仍是 A。此时提交投诉就会把投诉写给上一单。
+ * 实现已收进 `composables/useOrderGuard`：这条竞态规则原先在本页、
+ * `order-detail.vue`、`order-review.vue`、`companion/execute.vue` 各写一份。
  */
-function isDisplayedOrderCurrent() {
-  const shown = order.value?.id
-  // 详情里没有 id 时没有可比对的基准，不做拦截（避免把用户锁死在页面上）
-  if (shown == null) return true
-  return String(shown) === String(orderId.value)
-}
+const { canAct: isDisplayedOrderCurrent } = useOrderGuard(orderId, () => order.value)
 
 async function submit() {
   // ⚠️ in-flight 锁必须在**任何 await 之前**同步置位（含下面的表单校验）：

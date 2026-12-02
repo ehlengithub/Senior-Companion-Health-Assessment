@@ -16,7 +16,9 @@ import org.company.nianglin.mapper.CompanionOrderMapper;
 import org.company.nianglin.mapper.OrderReadMapper;
 import org.company.nianglin.service.impl.SettlementServiceImpl;
 import org.company.nianglin.service.support.OperLogRecorder;
+import org.company.nianglin.mapper.CompanionProfileMapper;
 import org.company.nianglin.service.support.UserNameResolver;
+import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.support.MybatisLambdaCache;
 import org.company.nianglin.vo.SettlementBatchConfirmVO;
 import org.company.nianglin.vo.SettlementExportVO;
@@ -78,6 +80,9 @@ class SettlementServiceImplTest {
     private OrderReadMapper orderReadMapper;
     @Mock
     private UserNameResolver userNameResolver;
+
+    @Mock
+    private CompanionProfileMapper companionProfileMapper;
     @Mock
     private OperLogRecorder operLogRecorder;
     @Mock
@@ -89,6 +94,7 @@ class SettlementServiceImplTest {
     void setUp() {
         MybatisLambdaCache.warmUp();
         service = new SettlementServiceImpl(orderMapper, orderReadMapper, userNameResolver,
+                new OrderView(orderReadMapper, companionProfileMapper, userNameResolver),
                 operLogRecorder, exportService);
         // 与既有订单导出共用同一配置项，测试里不依赖 Spring 环境
         ReflectionTestUtils.setField(service, "maxExportRows", 10000);

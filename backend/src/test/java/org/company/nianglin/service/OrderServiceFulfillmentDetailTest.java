@@ -18,6 +18,7 @@ import org.company.nianglin.mapper.SysUserMapper;
 import org.company.nianglin.security.LoginUser;
 import org.company.nianglin.service.impl.OrderServiceImpl;
 import org.company.nianglin.service.support.OrderTransitionService;
+import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.vo.OrderFulfillmentVO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -89,6 +90,9 @@ class OrderServiceFulfillmentDetailTest {
     private OrderFeeItemService orderFeeItemService;
     @Mock
     private FulfillmentService fulfillmentService;
+    /** 订单读取口径（ADR-0025 收口）——本类要验 ELDER 鉴权，会走到它 */
+    @Mock
+    private OrderView orderView;
 
     @InjectMocks
     private OrderServiceImpl orderService;
@@ -160,7 +164,8 @@ class OrderServiceFulfillmentDetailTest {
         elder.setId(ELDER_USER_ID);
         elder.setUserId(ELDER_USER_ID);
         given(orderMapper.selectById(ORDER_ID)).willReturn(order);
-        given(orderReadMapper.selectEldersIgnoringLogicDelete(any())).willReturn(List.of(elder));
+        given(orderView.load(any())).willReturn(new OrderView.Batch(
+                java.util.Map.of(ELDER_USER_ID, elder), List.of(order), null, null));
         given(fulfillmentService.fulfillmentDetail(any()))
                 .willReturn(OrderFulfillmentVO.of(snapshot(), List.of()));
 

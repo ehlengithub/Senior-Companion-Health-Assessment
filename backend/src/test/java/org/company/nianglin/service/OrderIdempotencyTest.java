@@ -18,6 +18,9 @@ import org.company.nianglin.mapper.OrderRejectLogMapper;
 import org.company.nianglin.mapper.OrderStatusLogMapper;
 import org.company.nianglin.mapper.SysUserMapper;
 import org.company.nianglin.security.LoginUser;
+import org.company.nianglin.service.support.UserNameResolver;
+import org.company.nianglin.service.support.order.OrderNoGenerator;
+import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.service.impl.OrderServiceImpl;
 import org.company.nianglin.service.support.OrderTransitionService;
 import org.company.nianglin.service.support.OrderTransitionServiceImpl;
@@ -90,6 +93,15 @@ class OrderIdempotencyTest {
     private SysUserMapper sysUserMapper;
     @Mock
     private OrderReadMapper orderReadMapper;
+
+    @Mock
+    private UserNameResolver userNameResolver;
+
+    /** 订单读取口径（ADR-0025 收口）——列表装配只问它 */
+    private OrderView orderView;
+
+    /** 发号器（ADR-0025 收口）——下单要发订单号 */
+    private OrderNoGenerator orderNoGenerator;
     @Mock
     private ElderService elderService;
     @Mock
@@ -119,6 +131,8 @@ class OrderIdempotencyTest {
     @BeforeEach
     void setUp() {
         MybatisLambdaCache.warmUp();
+        orderNoGenerator = new OrderNoGenerator(orderMapper, redisTemplate);
+        orderView = new OrderView(orderReadMapper, companionProfileMapper, userNameResolver);
         OrderTransitionService transitionService = new OrderTransitionServiceImpl(
                 orderMapper, statusLogMapper, companionProfileMapper, sysUserMapper);
         orderService = new OrderServiceImpl(orderMapper, statusLogMapper, rejectLogMapper,
@@ -128,7 +142,8 @@ class OrderIdempotencyTest {
                 matchingService, new MatchingProperties(), orderCheckinMapper,
                 // ADR-0025 服务 SKU：真实实现 + mock 的 Mapper
                 new org.company.nianglin.service.impl.ServiceSkuServiceImpl(serviceSkuMapper),
-                serviceSkuMapper);
+                orderView,
+                new org.company.nianglin.service.support.sku.ServiceSkuTerms(serviceSkuMapper, 2000), orderNoGenerator);
 
         given(redisTemplate.opsForValue()).willReturn(valueOps);
         // 订单号序列（发号走 Redis INCR）；lenient：409 那条用例根本不会发号

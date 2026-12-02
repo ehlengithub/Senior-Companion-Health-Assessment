@@ -48,6 +48,7 @@ import { listExamPrep } from '@/api/examPrep'
 import { getUserInfo } from '@/utils/auth'
 import { saveMedicationDraft } from '@/utils/medicationDraft'
 import { formatDateTime, CHECKIN_NODE_ORDER } from '@/utils/format'
+import { checkinNodeText, TEXT_SCENE } from '@/utils/labels'
 import {
   showFulfillmentBar,
   fulfillmentTone,
@@ -55,6 +56,7 @@ import {
   canUrgeOrder
 } from '@/utils/fulfillment'
 import { promptThen } from '@/utils/confirm'
+import { useOrderGuard } from '@/composables/useOrderGuard'
 
 const route = useRoute()
 const router = useRouter()
@@ -372,7 +374,7 @@ const steps = computed(() => {
     const c = doneCheckin.get(nodeName)
     nodes.push({
       key: nodeName,
-      label: c?.nodeLabel || NODE_LABEL[nodeName] || nodeName,
+      label: c?.nodeLabel || nodeLabel(nodeName),
       time: c ? formatDateTime(c.checkinTime, '') : '',
       // 异常打卡（超出距离阈值）要显式提示，否则家属不知道这次打卡有问题
       desc: c?.isAbnormal ? '该次打卡超出约定距离，已标记为异常' : c?.address || '',
@@ -421,13 +423,14 @@ const steps = computed(() => {
   })
 })
 
-const NODE_LABEL = {
-  DEPART: '陪诊员已出发',
-  ARRIVE: '已到达医院',
-  IN_CONSULT: '就诊中',
-  TAKE_MEDICINE: '取药',
-  LEAVE: '离院',
-  FINISH: '陪诊结束'
+/** 时间轴节点文案：取 utils/labels 的「家属视角」场景，不再维护第四张表 */
+
+/** 时间轴节点文案：取 utils/labels 的「家属视角」场景，不再维护第四张表 */
+function nodeLabel(node) {
+  return checkinNodeText(node, {
+    scene: TEXT_SCENE.FAMILY_TIMELINE,
+    serviceType: order.value?.serviceType
+  })
 }
 
 /** 是否有进行中的服务（决定要不要开实时推送） */
@@ -509,16 +512,11 @@ function closeSocket() {
 /**
  * URL 里的订单 id 与页面正在展示的订单 id 是否一致。
  *
- * 路由复用组件实例时存在一个竞态窗口：URL 已经换成 B，详情还没回来，
- * 页面显示的仍是 A。此时若执行写操作（取消订单），作用对象就会跑偏。
- * 一致性以「页面展示的那个订单」为准 —— 用户看到什么，他就以为在操作什么。
+ * 实现细节（两个 id 相等）已收进 `composables/useOrderGuard`：
+ * 这条规则原先在本视图、`companion/execute.vue`、`order-review.vue`、
+ * `order-complaint.vue` 里逐字复制了四份，四份语义已经不一致。
  */
-function isDisplayedOrderCurrent() {
-  const shown = order.value?.id
-  // 详情里没有 id 时没有可比对的基准，不做拦截（避免把用户锁死在页面上）
-  if (shown == null) return true
-  return String(shown) === String(orderId.value)
-}
+const { canAct: isDisplayedOrderCurrent } = useOrderGuard(orderId, () => order.value)
 
 /* ==================== 操作 ==================== */
 

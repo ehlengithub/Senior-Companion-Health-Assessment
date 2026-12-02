@@ -30,6 +30,7 @@ import { listElder, getElder, updateElder, removeElder, unbindElder } from '@/ap
 import { confirmThen } from '@/utils/confirm'
 import { shouldRollbackPage } from '@/utils/pagination'
 import { formatDate, today } from '@/utils/format'
+import { isMasked } from '@/utils/labels'
 
 const router = useRouter()
 
@@ -221,10 +222,14 @@ const mobilityOptions = [
   { value: 'WHEELCHAIR', label: '需轮椅' }
 ]
 
-/** 打码值识别：出现 `*` 就不是真实值，绝不能回填 */
-function masked(value) {
-  return typeof value === 'string' && value.includes('*')
-}
+/**
+ * 打码值识别：出现 `*` 就不是真实值，绝不能回填。
+ *
+ * 判定本身在 utils/labels（这是合规规则 `business-rules.md` §4.6 的前端那一半，
+ * 而不是视图细节 —— 写成视图私有函数就注定被下一份复制粘贴时改错），
+ * 本文件只保留一个短别名。
+ */
+const masked = isMasked
 
 function openEdit() {
   const d = detail.value

@@ -15,12 +15,15 @@ import org.company.nianglin.entity.OrderStatusLog;
 import org.company.nianglin.exception.BusinessException;
 import org.company.nianglin.mapper.AdminOperLogMapper;
 import org.company.nianglin.mapper.CompanionOrderMapper;
+import org.company.nianglin.mapper.OrderReadMapper;
 import org.company.nianglin.mapper.CompanionProfileMapper;
 import org.company.nianglin.mapper.OrderFulfillmentEventMapper;
 import org.company.nianglin.mapper.OrderStatusLogMapper;
 import org.company.nianglin.mapper.SysUserMapper;
 import org.company.nianglin.security.LoginUser;
 import org.company.nianglin.security.TokenStore;
+import org.company.nianglin.service.support.OrderTransitionService;
+import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.service.impl.AdminServiceImpl;
 import org.company.nianglin.service.support.OperLogRecorderImpl;
 import org.company.nianglin.service.support.UserNameResolver;
@@ -98,6 +101,16 @@ class AdminDisableUserTest {
     private UserNameResolver userNameResolver;
 
     @Mock
+    private OrderReadMapper orderReadMapper;
+
+    /** 订单读取口径（ADR-0025 收口）——列表装配只问它 */
+    private OrderView orderView;
+
+    /** 状态写入唯一入口（ADR-0010）——封禁陪诊员放回大厅经它 */
+    @Mock
+    private OrderTransitionService orderTransitionService;
+
+    @Mock
     private TokenStore tokenStore;
 
     private AdminServiceImpl service;
@@ -105,6 +118,7 @@ class AdminDisableUserTest {
     @BeforeEach
     void setUp() {
         MybatisLambdaCache.warmUp();
+        orderView = new OrderView(orderReadMapper, companionProfileMapper, userNameResolver);
         loginAsAdmin();
 
         service = new AdminServiceImpl(null, companionProfileMapper, sysUserMapper,
@@ -112,7 +126,7 @@ class AdminDisableUserTest {
                 new OperLogRecorderImpl(operLogMapper, userNameResolver), null, null,
                 null, null, fulfillmentEventMapper,
                 messageService, orderService, userNameResolver, null, null,
-                tokenStore, new ObjectMapper(), orderStatusLogMapper);
+                tokenStore, new ObjectMapper(), orderStatusLogMapper, orderView, orderTransitionService);
     }
 
     @AfterEach
@@ -163,27 +177,34 @@ class AdminDisableUserTest {
     }
 
     @Test
-    @DisplayName("选择 RELEASE → 订单改回 PENDING 并清空接单人（与 P0-1 改派同一套语义）")
+    @DisplayName("选择 RELEASE → 委派给状态机 releaseToHall，本类不自己拼状态 UPDATE")
     void releaseShouldReturnOrderToHall() {
         givenUser();
         given(orderMapper.selectList(any())).willReturn(List.of(activeOrder(OrderStatus.IN_SERVICE)));
-        given(orderMapper.update(any(), any(LambdaUpdateWrapper.class))).willReturn(1);
+        given(orderTransitionService.releaseToHall(any(), any())).willReturn(true);
 
         service.disableUser(COMPANION_USER_ID, disableDto(ActiveOrderAction.RELEASE));
 
-        ArgumentCaptor<LambdaUpdateWrapper<CompanionOrder>> captor = wrapperCaptor();
-        verify(orderMapper).update(any(), captor.capture());
-        String sqlSet = captor.getValue().getSqlSet();
-        assertTrue(sqlSet.contains("companion_id = NULL"),
-                "放回大厅必须清空接单人：" + sqlSet);
-        assertTrue(sqlSet.contains("version = version + 1"),
-                "放回大厅必须递增 version：" + sqlSet);
+        // ADR-0010 的唯一入口：清空接单人 / 递增 version / 写状态日志都在那一层，
+        // 本类不再重复实现（原先这里有一条旁路 lambdaUpdate，是状态机的第三条写路径）
+        verify(orderTransitionService).releaseToHall(any(), any());
+        verify(orderMapper, never()).update(any(), any(LambdaUpdateWrapper.class));
+        verify(orderStatusLogMapper, never()).insert(any(OrderStatusLog.class));
+    }
 
-        // 状态日志：操作人是系统，不是某个人
-        ArgumentCaptor<OrderStatusLog> logCaptor = ArgumentCaptor.forClass(OrderStatusLog.class);
-        verify(orderStatusLogMapper).insert(logCaptor.capture());
-        assertEquals(RoleConstants.SYSTEM, logCaptor.getValue().getOperatorRole());
-        assertEquals(OrderStatus.PENDING.name(), logCaptor.getValue().getToStatus());
+    @Test
+    @DisplayName("放回大厅未命中（并发下已被接走）→ 不通知、不报错，封禁照常完成")
+    void releaseMissShouldNotAbortDisable() {
+        givenUser();
+        given(orderMapper.selectList(any())).willReturn(List.of(activeOrder(OrderStatus.ACCEPTED)));
+        given(orderTransitionService.releaseToHall(any(), any())).willReturn(false);
+
+        service.disableUser(COMPANION_USER_ID, disableDto(ActiveOrderAction.RELEASE));
+
+        verify(messageService, never()).send(any(), eq(MessageType.ORDER_CANCELLED), any(), any());
+        verify(messageService, never()).send(any(), eq(MessageType.ORDER_REASSIGNED), any(), any());
+        // 封禁本身照常完成：放回大厅未命中只意味着「这单已不在他名下」，不是处置失败
+        verify(sysUserMapper).update(any(), any());
     }
 
     @Test
@@ -204,7 +225,7 @@ class AdminDisableUserTest {
     void bothDispositionsShouldNotifyFamily() {
         givenUser();
         given(orderMapper.selectList(any())).willReturn(List.of(activeOrder(OrderStatus.ACCEPTED)));
-        given(orderMapper.update(any(), any(LambdaUpdateWrapper.class))).willReturn(1);
+        given(orderTransitionService.releaseToHall(any(), any())).willReturn(true);
 
         service.disableUser(COMPANION_USER_ID, disableDto(ActiveOrderAction.RELEASE));
         verify(messageService).send(eq(100L), eq(MessageType.SYSTEM_NOTICE), eq(ORDER_ID), any());
@@ -219,7 +240,7 @@ class AdminDisableUserTest {
     void dispositionFailureShouldAbortDisable() {
         givenUser();
         given(orderMapper.selectList(any())).willReturn(List.of(activeOrder(OrderStatus.ACCEPTED)));
-        given(orderMapper.update(any(), any(LambdaUpdateWrapper.class))).willReturn(1);
+        given(orderTransitionService.releaseToHall(any(), any())).willReturn(true);
 
         // 处置过程中抛错（这里用「通知家属」失败模拟），封禁必须整体不落库
         org.mockito.Mockito.doThrow(new IllegalStateException("通知发送失败"))

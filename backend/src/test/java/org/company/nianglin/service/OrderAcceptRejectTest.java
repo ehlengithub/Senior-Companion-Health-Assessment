@@ -16,12 +16,16 @@ import org.company.nianglin.entity.OrderRejectLog;
 import org.company.nianglin.entity.OrderStatusLog;
 import org.company.nianglin.exception.BusinessException;
 import org.company.nianglin.mapper.CompanionOrderMapper;
+import org.company.nianglin.mapper.OrderReadMapper;
 import org.company.nianglin.mapper.CompanionProfileMapper;
 import org.company.nianglin.mapper.OrderCheckinMapper;
 import org.company.nianglin.mapper.OrderRejectLogMapper;
 import org.company.nianglin.mapper.OrderStatusLogMapper;
 import org.company.nianglin.mapper.SysUserMapper;
 import org.company.nianglin.security.LoginUser;
+import org.company.nianglin.service.support.UserNameResolver;
+import org.company.nianglin.service.support.order.OrderNoGenerator;
+import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.service.impl.OrderServiceImpl;
 import org.company.nianglin.service.support.OrderTransitionService;
 import org.company.nianglin.service.support.OrderTransitionServiceImpl;
@@ -96,11 +100,26 @@ class OrderAcceptRejectTest {
     @Mock
     private OrderCheckinMapper orderCheckinMapper;
 
+    @Mock
+    private OrderReadMapper orderReadMapper;
+
+    @Mock
+    private UserNameResolver userNameResolver;
+
+    /** 订单读取口径（ADR-0025 收口） */
+    private OrderView orderView;
+
+    /** 发号器（ADR-0025 收口）——下单要发订单号 */
+    private OrderNoGenerator orderNoGenerator;
+
     private OrderServiceImpl orderService;
 
     @BeforeEach
     void setUp() {
         MybatisLambdaCache.warmUp();
+        // 本类用例不触发发号，发号器给 null 即可
+        orderNoGenerator = null;
+        orderView = new OrderView(orderReadMapper, companionProfileMapper, userNameResolver);
         loginAsCompanion();
 
         OrderTransitionService transitionService = new OrderTransitionServiceImpl(
@@ -111,7 +130,7 @@ class OrderAcceptRejectTest {
                 transitionService, orderFeeItemService, null, new FulfillmentProperties(),
                 null, new MatchingProperties(), orderCheckinMapper,
                 // ADR-0025 服务 SKU
-                null, null);
+                null, orderView, null, orderNoGenerator);
     }
 
     @AfterEach

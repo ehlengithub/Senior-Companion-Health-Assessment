@@ -110,6 +110,54 @@ public class OrderTransitionServiceImpl implements OrderTransitionService {
     }
 
     /**
+     * 退回待接单（放回大厅）。
+     *
+     * <p>与 P0-1 的改派语义完全一致：都是「{@code PENDING} + {@code companion_id IS NULL}
+     * + {@code version + 1}」。两处写法若不一致，系统里会出现两种「PENDING 但有
+     * companion_id」的单，大厅过滤会漏掉这批单 —— 比现状更糟。</p>
+     *
+     * <p>用条件更新而不是先查后写：条件是「仍指派给他 且 仍是已接单 / 服务中」，
+     * 并发下已被别人接走或改派的单不会被误改。</p>
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean releaseToHall(CompanionOrder order, String remark) {
+        if (order == null || order.getId() == null) {
+            throw new BusinessException(ResultCode.ORDER_NOT_FOUND);
+        }
+        OrderStatus from = OrderStatus.of(order.getStatus());
+        if (from == null) {
+            // 库里出现转移表之外的状态 = 数据已被旁路写脏，不猜测它该怎么回 PENDING
+            throw new BusinessException(ResultCode.ORDER_STATUS_ILLEGAL, "订单状态非法，无法退回待接单");
+        }
+        int rows = orderMapper.update(null, Wrappers.<CompanionOrder>lambdaUpdate()
+                .set(CompanionOrder::getStatus, OrderStatus.PENDING.name())
+                // 离开 PENDING 时风险已回落，回到 PENDING 时风险重新从 NORMAL 起算：
+                // 不显式置值的话会沿用上一轮升级后的等级（可能是 URGENT），
+                // 一放回大厅家属就看到一条「等待时间较长」——而它才刚刚产生
+                .set(CompanionOrder::getFulfillmentRisk, FulfillmentRisk.NORMAL.name())
+                .setSql("companion_id = NULL")
+                .setSql("accept_time = NULL")
+                .setSql("start_time = NULL")
+                .setSql("version = version + 1")
+                .eq(CompanionOrder::getId, order.getId())
+                .eq(CompanionOrder::getCompanionId, order.getCompanionId())
+                .in(CompanionOrder::getStatus,
+                        OrderStatus.ACCEPTED.name(), OrderStatus.IN_SERVICE.name()));
+        if (rows == 0) {
+            log.info("退回待接单未命中（已被接走 / 改派） | orderId={} | companionId={}",
+                    order.getId(), order.getCompanionId());
+            return false;
+        }
+
+        // 与订单更新同事务：日志写失败则状态回滚，不会出现「状态变了但没有解释」
+        writeLog(order.getId(), from, OrderStatus.PENDING,
+                Operator.of(null, RoleConstants.SYSTEM, true), remark, 1);
+        log.info("订单退回待接单 | orderId={} | {} -> PENDING", order.getId(), from);
+        return true;
+    }
+
+    /**
      * 强制终态的共同实现（管理员路径与系统路径判定完全一致，只有操作人不同）。
      */
     private void forceTerminalInternal(CompanionOrder order, OrderStatus target,

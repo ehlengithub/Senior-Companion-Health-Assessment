@@ -13,6 +13,7 @@ import { useRouter } from 'vue-router'
 import { NlPageShell, NlAppTabBar, NlStatusChip, NlEmpty, NlSkeleton } from '@/components'
 import { listMyOrders } from '@/api/order'
 import { formatVisitTime, formatMoney } from '@/utils/format'
+import { orderStatusText } from '@/utils/labels'
 
 const router = useRouter()
 
@@ -33,13 +34,13 @@ const page = ref(1)
 const size = 50
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / size)))
 
-/** tab key 即后端 OrderStatus 枚举名（'all' 除外） */
+/** tab key 即后端 OrderStatus 枚举名（'all' 除外）——文案取 utils/labels */
 const tabs = [
   { key: 'all', label: '全部' },
-  { key: 'ACCEPTED', label: '已接单' },
-  { key: 'IN_SERVICE', label: '服务中' },
-  { key: 'COMPLETED', label: '已完成' },
-  { key: 'REVIEWED', label: '已评价' }
+  ...['ACCEPTED', 'IN_SERVICE', 'COMPLETED', 'REVIEWED'].map((key) => ({
+    key,
+    label: orderStatusText(key)
+  }))
 ]
 
 async function loadOrders() {

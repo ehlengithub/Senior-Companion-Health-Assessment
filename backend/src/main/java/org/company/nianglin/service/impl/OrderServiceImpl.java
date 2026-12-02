@@ -48,10 +48,12 @@ import org.company.nianglin.mapper.ElderProfileMapper;
 import org.company.nianglin.mapper.OrderReadMapper;
 import org.company.nianglin.mapper.OrderRejectLogMapper;
 import org.company.nianglin.mapper.OrderStatusLogMapper;
-import org.company.nianglin.mapper.ServiceSkuMapper;
 import org.company.nianglin.mapper.SysUserMapper;
 import org.company.nianglin.service.MatchingService;
 import org.company.nianglin.service.support.OrderTransitionService;
+import org.company.nianglin.service.support.order.OrderNoGenerator;
+import org.company.nianglin.service.support.order.OrderView;
+import org.company.nianglin.service.support.sku.ServiceSkuTerms;
 import org.company.nianglin.security.LoginUser;
 import org.company.nianglin.security.SecurityUtils;
 import org.company.nianglin.service.ElderService;
@@ -90,9 +92,8 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -129,29 +130,6 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class OrderServiceImpl implements OrderService {
-
-    /** 订单号前缀，格式 NL + yyyyMMdd + 6 位当日序列 */
-    private static final String ORDER_NO_PREFIX = "NL";
-    private static final DateTimeFormatter ORDER_DAY_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd");
-    private static final int ORDER_NO_SEQ_WIDTH = 6;
-    /** 序列段在订单号里的起始位置（1-based）：前缀 2 位 + 日期 8 位之后 */
-    private static final int ORDER_NO_SEQ_START = ORDER_NO_PREFIX.length() + 8 + 1;
-    /** 序列 key 保留 2 天：跨零点后旧 key 自然过期，不必手动清理 */
-    private static final Duration ORDER_SEQ_TTL = Duration.ofDays(2);
-    /** 发号的最大尝试次数：撞号只可能是计数器被重建，正常第二次必成 */
-    private static final int ORDER_NO_MAX_ATTEMPTS = 3;
-
-    /**
-     * 「抬升到至少 floor，再自增并返回新值」的原子脚本。
-     *
-     * <p>低于当前值时不回退 —— 序列计数器只能往前走，否则会把已发出的号重发一遍。</p>
-     */
-    private static final DefaultRedisScript<Long> RAISE_SEQ_SCRIPT = new DefaultRedisScript<>(
-            "local cur = tonumber(redis.call('GET', KEYS[1]) or '0') "
-                    + "local floor = tonumber(ARGV[1]) "
-                    + "if cur < floor then redis.call('SET', KEYS[1], floor) end "
-                    + "return redis.call('INCR', KEYS[1])",
-            Long.class);
 
     // 服务费不再有类常量（ADR-0025）：基数与加价额已迁到 service_sku 行上，
     // 公式本体在 ServiceSkuServiceImpl#calcFee。保留常量就等于两份真源，
@@ -205,12 +183,36 @@ public class OrderServiceImpl implements OrderService {
     private final ServiceSkuService serviceSkuService;
 
     /**
-     * 读 SKU 行本身（不是报价）——完结校验要拿 {@code required_nodes}。
+     * 订单读取口径（老人档案 / 姓名 / 年龄 / 金额）——批量装配时只问它。
      *
-     * <p>不放进 {@code ServiceSkuService} 是因为那里全是**展示面**口径（VO / 报价），
-     * 而这里是履约校验内部的读取。混在一起会让接口越来越肥且越来越难测。
+     * <p>原先本类自己 {@code loadElders} + {@code loadCompanionNames} +
+     * {@code ageOf}，而 Admin / Settlement / Statistics 三个 Service 各写一遍同款；
+     * 五份装配器对「这一步该不该脱敏」的答案并不一致（Settlement 先脱敏再进 VO，
+     * 本类先传原文由 VO 脱敏）。现在两张 Map 只存在于 {@link OrderView.Batch} 内部。</p>
      */
-    private final ServiceSkuMapper serviceSkuMapper;
+    private final OrderView orderView;
+
+    /**
+     * SKU 履约口径（不是报价）——下单必填项与完结校验都问它。
+     *
+     * <p>原先这里是裸的 {@code ServiceSkuMapper}，解析 {@code required_nodes} 的代码
+     * 在三个类里各写一遍，且三遍的回落并不相同；{@link ServiceSkuTerms} 把那段口径
+     * 收成一处，本类与 {@code ExecutionServiceImpl} 穿过同一个接缝。</p>
+     */
+    private final ServiceSkuTerms serviceSkuTerms;
+
+    /**
+     * 订单号发号器（Redis INCR + 库内唯一性兜底）。
+     *
+     * <p>原先是本类的 40 行私有方法 + 4 个常量 + 一段 Lua 脚本，
+     * 两方面都不健康：它把「发号」这个小而完整的能力搅进下单业务里，
+     * 而它又是本类唯一<b>完全不可测</b>的部分（要触到它得先搭 20 个位置参数）。
+     * 搬出去之后它能单独跑「计数器被清空后自救」那条分支。</p>
+     *
+     * <p>放在构造参数<b>末尾</b>：本类有 11 处测试用位置参数构造它，
+     * 中间插一个会让所有调用点静默错位。</p>
+     */
+    private final OrderNoGenerator orderNoGenerator;
 
     /**
      * 「完成服务前必须有打卡留痕」开关（closure-2026-11 · P0-3）。
@@ -297,17 +299,16 @@ public class OrderServiceImpl implements OrderService {
 
         // 服务商品（ADR-0025）——停用 / 不存在一律 3013，必填项由 SKU 决定
         ServiceSku sku = serviceSkuService.requireEnabled(dto.getServiceSkuId());
-        String hospital = requireBySku(dto.getHospital(), sku, true,
-                "请填写医院名称", sku.getName() + "需要指定医院");
-        String department = requireBySku(dto.getDepartment(), sku, false,
-                "请填写就诊科室", sku.getName() + "需要指定就诊科室");
+        ServiceSkuTerms.Terms terms = serviceSkuTerms.of(sku);
+        String hospital = requireBySku(dto.getHospital(), terms.requiresHospital(), sku.getName(), "医院名称");
+        String department = requireBySku(dto.getDepartment(), terms.requiresDepartment(), sku.getName(), "就诊科室");
 
         if (!dto.getVisitTime().isAfter(LocalDateTime.now())) {
             throw new BusinessException(ResultCode.ORDER_TIME_INVALID);
         }
 
         CompanionOrder order = new CompanionOrder();
-        order.setOrderNo(nextOrderNo());
+        order.setOrderNo(orderNoGenerator.next());
         order.setFamilyId(me.userId());
         order.setElderId(elder.getId());
         // 两个快照列：service_type 是 code（永答得出「当时是什么服务」），
@@ -709,13 +710,12 @@ public class OrderServiceImpl implements OrderService {
     @Override
     public OrderVO detail(Long orderId) {
         CompanionOrder order = requireInvolved(orderId);
-        ElderProfile elder = loadElders(List.of(order.getElderId())).get(order.getElderId());
-        String companionName = order.getCompanionId() == null
-                ? null : loadCompanionNames(List.of(order.getCompanionId())).get(order.getCompanionId());
+        // 详情是「全名」口径的唯一豁免口（已在 business-rules §4.6 台账登记）
+        OrderView.Batch batch = orderView.load(List.of(order));
         return OrderVO.ofDetail(order,
-                elder == null ? null : elder.getName(),
-                elder == null ? null : ageOf(elder),
-                companionName,
+                batch.elderName(order, OrderView.NameStyle.FULL),
+                batch.elderAge(order),
+                batch.companionName(order, OrderView.NameStyle.FULL),
                 readPhotoList(order.getServicePhotos()))
                 .applyUrgeGate(order, urgeGate());
     }
@@ -1006,14 +1006,8 @@ public class OrderServiceImpl implements OrderService {
         if (Boolean.FALSE.equals(requireCheckinOnComplete)) {
             return;
         }
-        List<CheckinNode> required = requiredNodesOf(order);
-        if (required.isEmpty()) {
-            // 兜底：与一期口径一致（到院 + 完成）。走到这里说明 SKU 行缺失或配置被写坏，
-            // 宁可回到最严的老规则，也不能因为「读不到配置」变成「什么卡都不用打」。
-            required = List.of(CheckinNode.ARRIVE, CheckinNode.FINISH);
-            log.warn("订单所属 SKU 未配必填节点，回落到 到院+完成 | orderId={} | serviceType={}",
-                    order.getId(), order.getServiceType());
-        }
+        // 回落策略不在调用点决定：completionRequiredNodes 保证永不返回空集
+        List<CheckinNode> required = serviceSkuTerms.completionRequiredNodes(order);
         List<String> names = required.stream().map(CheckinNode::name).toList();
         List<OrderCheckin> rows = orderCheckinMapper.selectList(Wrappers.<OrderCheckin>lambdaQuery()
                 .eq(OrderCheckin::getOrderId, order.getId())
@@ -1029,39 +1023,6 @@ public class OrderServiceImpl implements OrderService {
             throw new BusinessException(ResultCode.ORDER_CHECKIN_REQUIRED,
                     "请先完成「" + String.join("、", missing) + "」打卡再结束服务");
         }
-    }
-
-    /**
-     * 订单所属 SKU 的必填打卡节点（ADR-0025）。
-     *
-     * <p>只认订单上的 {@code service_sku_id}；读不到（历史数据 / SKU 被删）
-     * 或解析失败时返回空列表，由调用方决定回落到最严的「到院 + 完成」。
-     * 解析失败<b>不抛异常</b>：完结订单的主路径不应该因为一行配置脏了就 500，
-     * 但也不能默默放行 —— 所以回落 + WARN，行为可见且可排查。</p>
-     */
-    private List<CheckinNode> requiredNodesOf(CompanionOrder order) {
-        if (order.getServiceSkuId() == null) {
-            return List.of();
-        }
-        ServiceSku sku = serviceSkuMapper.selectById(order.getServiceSkuId());
-        if (sku == null || sku.getRequiredNodes() == null || sku.getRequiredNodes().isBlank()) {
-            return List.of();
-        }
-        List<CheckinNode> nodes = new ArrayList<>();
-        for (String part : sku.getRequiredNodes().split(",")) {
-            String value = part.trim();
-            if (value.isEmpty()) {
-                continue;
-            }
-            CheckinNode node = CheckinNode.of(value);
-            if (node == null) {
-                log.warn("SKU 必填节点配置含非法值，已忽略 | skuCode={} | node={}",
-                        sku.getSkuCode(), value);
-                continue;
-            }
-            nodes.add(node);
-        }
-        return nodes;
     }
 
     /* ================================================================== */
@@ -1338,7 +1299,7 @@ public class OrderServiceImpl implements OrderService {
 
     /** 当前用户是否为该订单的就诊老人本人 */
     private boolean isOrderElder(CompanionOrder order, Long userId) {
-        ElderProfile elder = loadElders(List.of(order.getElderId())).get(order.getElderId());
+        ElderProfile elder = orderView.load(List.of(order)).elderOf(order);
         return elder != null && elder.getUserId() != null && elder.getUserId().equals(userId);
     }
 
@@ -1370,27 +1331,20 @@ public class OrderServiceImpl implements OrderService {
             return List.of();
         }
 
-        Map<Long, ElderProfile> elders = loadElders(records.stream()
-                .map(CompanionOrder::getElderId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList());
-        Map<Long, String> companionNames = loadCompanionNames(records.stream()
-                .map(CompanionOrder::getCompanionId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList());
+        OrderView.Batch batch = orderView.load(records);
+        OrderVO.UrgeGate gate = urgeGate();
 
         List<OrderVO> list = records.stream().map(order -> {
-            ElderProfile elder = elders.get(order.getElderId());
-            String elderName = elder == null ? null : elder.getName();
-            Integer age = elder == null ? null : ageOf(elder);
-            String companionName = order.getCompanionId() == null
-                    ? null : companionNames.get(order.getCompanionId());
-            return (withAddress
-                    ? OrderVO.ofHall(order, elderName, age, companionName)
-                    : OrderVO.ofList(order, elderName, age, companionName))
-                    .applyUrgeGate(order, urgeGate());
+            OrderVO vo = withAddress
+                    ? OrderVO.ofHall(order,
+                            batch.elderName(order, OrderView.NameStyle.MASKED),
+                            batch.elderAge(order),
+                            batch.companionName(order, OrderView.NameStyle.MASKED))
+                    : OrderVO.ofList(order,
+                            batch.elderName(order, OrderView.NameStyle.MASKED),
+                            batch.elderAge(order),
+                            batch.companionName(order, OrderView.NameStyle.MASKED));
+            return vo.applyUrgeGate(order, gate);
         }).toList();
 
         return list;
@@ -1402,38 +1356,6 @@ public class OrderServiceImpl implements OrderService {
                 ? fulfillmentProperties.getUrgeCooldownMinutes()
                 : operationParamService.getInt(OperationParam.URGE_COOLDOWN_MINUTES);
         return new OrderVO.UrgeGate(fulfillmentProperties.getUrgeMaxTimes(), cooldownMinutes);
-    }
-
-    /**
-     * 批量取老人档案（{@code id → 档案}）。
-     *
-     * <p>走 {@code OrderReadMapper} 而不是 {@code ElderProfileMapper}：
-     * 后者带逻辑删除过滤，会让已删除档案的历史订单丢失老人姓名，
-     * 而 M3 的删除流程刻意保留了物理行正是为了这些历史订单。</p>
-     */
-    private Map<Long, ElderProfile> loadElders(Collection<Long> elderIds) {
-        if (elderIds == null || elderIds.isEmpty()) {
-            return Map.of();
-        }
-        Map<Long, ElderProfile> map = new HashMap<>();
-        for (ElderProfile elder : orderReadMapper.selectEldersIgnoringLogicDelete(elderIds)) {
-            map.put(elder.getId(), elder);
-        }
-        return map;
-    }
-
-    /** 批量取陪诊员姓名（{@code userId → 真实姓名}） */
-    private Map<Long, String> loadCompanionNames(Collection<Long> companionIds) {
-        if (companionIds == null || companionIds.isEmpty()) {
-            return Map.of();
-        }
-        return companionProfileMapper.selectList(Wrappers.<CompanionProfile>lambdaQuery()
-                        .in(CompanionProfile::getUserId, companionIds))
-                .stream()
-                .filter(p -> p.getUserId() != null)
-                .collect(Collectors.toMap(CompanionProfile::getUserId,
-                        p -> p.getRealName() == null ? "" : p.getRealName(),
-                        (a, b) -> a));
     }
 
     /**
@@ -1519,105 +1441,8 @@ public class OrderServiceImpl implements OrderService {
     }
 
     /* ================================================================== */
-    /* 内部工具：订单号与费用                                               */
+    /* 内部工具：费用                                                       */
     /* ================================================================== */
-
-    /**
-     * 生成订单号 {@code NL + yyyyMMdd + 6 位当日序列}。
-     *
-     * <p><b>正常路径</b>：用 Redis 的 {@code INCR} 而不是「查当天最大订单号 + 1」——
-     * 后者在并发下两个请求会读到同一个最大值，然后一起撞上 {@code uk_order_no}
-     * 唯一索引，下单接口在高峰期随机失败，且失败原因对用户完全不可理解。
-     * {@code INCR} 是单线程原子的，天然不重复。</p>
-     *
-     * <p>序列 key 按天分桶并设 2 天 TTL，因此跨零点自动从 1 重新开始，
-     * 不需要清理任务。</p>
-     *
-     * <h3>为什么还要补一次唯一性兜底</h3>
-     *
-     * <p>{@code INCR} 的「不重复」有一个隐含前提：<b>计数器活得比当天已发出的订单号更久</b>。
-     * 这个前提是会被打破的 —— Redis 被清空、未开持久化重启、或 key 的 2 天 TTL 先到期，
-     * 而当天已发出的订单号还留在库里。此时计数器从 1 重新开始，直接撞上
-     * {@code uk_order_no}，用户看到的是下单接口报「该记录已存在」（409）：
-     * 既看不懂，也无法自救 —— 重试多少次都一样，直到计数器自己爬过冲突值。</p>
-     *
-     * <p>所以每次发号后补一次唯一性判断：命中已存在的号就说明计数器失效了，
-     * 把计数器<b>原子地</b>抬到「库里当天已用的最大序号」之后重新发号。
-     * 代价是每单多一次走唯一索引的等值查询 —— 换的是「Redis 数据丢了也不会让用户下不了单」，
-     * 在下单这种低频写路径上这个交换是划算的。</p>
-     */
-    private String nextOrderNo() {
-        String day = LocalDate.now().format(ORDER_DAY_FORMAT);
-        String key = RedisKeyConstants.orderSeq(day);
-
-        for (int attempt = 1; attempt <= ORDER_NO_MAX_ATTEMPTS; attempt++) {
-            Long seq;
-            if (attempt == 1) {
-                seq = redisTemplate.opsForValue().increment(key);
-                if (seq != null && seq == 1L) {
-                    redisTemplate.expire(key, ORDER_SEQ_TTL);
-                }
-            } else {
-                // 冲突后的重新发号：先抬到库内当天最大值再原子取号
-                seq = raiseSeqAbove(key, maxUsedSeq(day));
-            }
-
-            if (seq == null) {
-                log.error("订单号序列获取失败，Redis 未返回自增值 | key={}", key);
-                throw new BusinessException(ResultCode.SYSTEM_ERROR, "订单号生成失败，请稍后重试");
-            }
-
-            String orderNo = ORDER_NO_PREFIX + day
-                    + String.format("%0" + ORDER_NO_SEQ_WIDTH + "d", seq);
-            if (!orderNoExists(orderNo)) {
-                return orderNo;
-            }
-
-            log.warn("订单号已存在，判定为当日序列计数器失效，将抬升至库内最大序号后重发 | "
-                    + "conflict={} | dbMaxSeq={} | attempt={}", orderNo, maxUsedSeq(day), attempt);
-        }
-
-        log.error("订单号连续 {} 次生成失败，当日序列异常 | day={}", ORDER_NO_MAX_ATTEMPTS, day);
-        throw new BusinessException(ResultCode.SYSTEM_ERROR, "订单号生成失败，请稍后重试");
-    }
-
-    /** 订单号是否已存在（走 {@code uk_order_no} 唯一索引的等值查询） */
-    private boolean orderNoExists(String orderNo) {
-        Long count = orderMapper.selectCount(new LambdaQueryWrapper<CompanionOrder>()
-                .eq(CompanionOrder::getOrderNo, orderNo));
-        return count != null && count > 0L;
-    }
-
-    /**
-     * 库里当天已发出的最大序号；当天没有订单时返回 0。
-     *
-     * <p>订单号长度固定（前缀 + 8 位日期 + 6 位序列），所以直接在 SQL 里
-     * 截取序列段取最大值，而不是把当天所有订单号拉回内存自己解析。</p>
-     */
-    private long maxUsedSeq(String day) {
-        QueryWrapper<CompanionOrder> wrapper = new QueryWrapper<>();
-        wrapper.select("IFNULL(MAX(CAST(SUBSTRING(`order_no`, " + ORDER_NO_SEQ_START
-                        + ") AS UNSIGNED)), 0)")
-                .likeRight("order_no", ORDER_NO_PREFIX + day);
-        List<Object> values = orderMapper.selectObjs(wrapper);
-        if (values == null || values.isEmpty() || values.get(0) == null) {
-            return 0L;
-        }
-        return Long.parseLong(String.valueOf(values.get(0)));
-    }
-
-    /**
-     * 把当日序列计数器抬到 {@code floor} 之上并原子取下一个号。
-     *
-     * <p>用 Lua 而不是「先 GET 再 SET」：并发下「自己读到 18、另一个线程已经涨到 25、
-     * 自己再写回 18」会把已经发出去的号又发一遍 —— 兜底逻辑自己制造重复。
-     * 判断与自增放进一次 Redis 调用才安全；计数器只增不减。</p>
-     *
-     * @param floor 已用掉的最大序号，返回值为 {@code max(当前值, floor) + 1}
-     */
-    private Long raiseSeqAbove(String key, long floor) {
-        return redisTemplate.execute(RAISE_SEQ_SCRIPT, List.of(key), String.valueOf(floor));
-    }
 
     /**
      * 服务费：传了就用传的（只做两位小数归一），没传就按订单所属 SKU 算。
@@ -1641,30 +1466,30 @@ public class OrderServiceImpl implements OrderService {
     }
 
     /**
-     * 按 SKU 的两个必填开关判定医院 / 科室。
+     * 按 SKU 的必填开关判定一个下单字段。
      *
      * <p>ADR-0025：代办类没有科室、{@code DELIVER_DOC} 连医院都没有，所以两个字段从
-     * 「DTO 上的 {@code @NotBlank}」改为这里按 SKU 判定。空值返回 {@code null}
-     * 而<b>不是空串</b> —— 「没填」与「填了空」在 SQL 里不能合一。
+     * 「DTO 上的 {@code @NotBlank}」改为按 SKU 判定。空值返回 {@code null}
+     * 而<b>不是空串</b> —— 「没填」与「填了空」在 SQL 里不能合一。</p>
+     *
+     * <p>参数只剩「值 / 要不要 / 谁的 SKU / 字段名」四件：原先还多传一个布尔判别位
+     * 和两句预先拼好的文案，读签名看不出它到底在判哪个字段。</p>
      */
-    private static String requireBySku(String value, ServiceSku sku,
-                                       boolean hospital, String missingMsg, String reasonMsg) {
-        boolean required = hospital
-                ? (sku.getRequiresHospital() != null && sku.getRequiresHospital() == 1)
-                : (sku.getRequiresDepartment() != null && sku.getRequiresDepartment() == 1);
+    private static String requireBySku(String value, boolean required, String skuName, String fieldLabel) {
         String trimmed = value == null ? null : value.trim();
         if (trimmed == null || trimmed.isEmpty()) {
             if (required) {
-                throw new BusinessException(ResultCode.PARAM_ERROR, missingMsg);
+                throw new BusinessException(ResultCode.PARAM_ERROR,
+                        "请填写" + fieldLabel + "：" + skuName + "需要指定" + fieldLabel);
             }
             return null;
         }
         if (!required) {
             // 不必填却传了：保留（代办单也可能确实知道是哪个医院、哪个科）
-            log.debug("SKU 不要求该字段但客户端传了，按原值落库 | sku={} | value={}",
-                    sku.getSkuCode(), trimmed);
+            log.debug("SKU 不要求该字段但客户端传了，按原值落库 | sku={} | field={} | value={}",
+                    skuName, fieldLabel, trimmed);
         }
-        return trimmed.isEmpty() ? null : trimmed;
+        return trimmed;
     }
 
     /* ================================================================== */
@@ -1755,15 +1580,6 @@ public class OrderServiceImpl implements OrderService {
     /* ================================================================== */
     /* 内部工具：杂项                                                       */
     /* ================================================================== */
-
-    /** 由出生日期算年龄；日期为空返回 {@code null} 而不是 0 */
-    private static Integer ageOf(ElderProfile elder) {
-        if (elder.getBirthDate() == null) {
-            return null;
-        }
-        int years = java.time.Period.between(elder.getBirthDate(), LocalDate.now()).getYears();
-        return years < 0 ? null : years;
-    }
 
     /** 空串或纯空白视为「没填」，统一归一成 {@code null} */
     private static String clearable(String value) {

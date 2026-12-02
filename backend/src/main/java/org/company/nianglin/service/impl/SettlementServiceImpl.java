@@ -25,6 +25,7 @@ import org.company.nianglin.service.OperationParamService;
 import org.company.nianglin.service.SettlementService;
 import org.company.nianglin.service.support.OperLogRecorder;
 import org.company.nianglin.service.support.UserNameResolver;
+import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.util.MaskUtil;
 import org.company.nianglin.vo.SettlementBatchConfirmVO;
 import org.company.nianglin.vo.SettlementBatchItemVO;
@@ -92,6 +93,8 @@ public class SettlementServiceImpl implements SettlementService {
     private final CompanionOrderMapper companionOrderMapper;
     private final OrderReadMapper orderReadMapper;
     private final UserNameResolver userNameResolver;
+    /** 订单读取口径（ADR-0025 收口）——结算列表只问它 */
+    private final OrderView orderView;
     private final OperLogRecorder operLogRecorder;
     private final ExportService exportService;
 
@@ -324,38 +327,27 @@ public class SettlementServiceImpl implements SettlementService {
             return List.of();
         }
 
-        Set<Long> elderIds = orders.stream()
-                .map(CompanionOrder::getElderId).filter(Objects::nonNull).collect(Collectors.toSet());
-        Map<Long, ElderProfile> elders = elderIds.isEmpty() ? Map.of()
-                : orderReadMapper.selectEldersIgnoringLogicDelete(elderIds).stream()
-                .collect(Collectors.toMap(ElderProfile::getId, Function.identity(), (a, b) -> a));
+        // 姓名 / 年龄口径统一走 OrderView；本方法原先自己拉老人档案 + 自己调 resolver，
+        // 并且是「先脱敏再进 VO」——与 OrderVO 的脱敏位置不一致
+        OrderView.Batch batch = orderView.load(orders);
 
-        Set<Long> userIds = orders.stream()
-                .flatMap(o -> Stream.of(o.getFamilyId(), o.getCompanionId()))
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-        Map<Long, String> userNames = userNameResolver.resolveAll(userIds);
-
-        return orders.stream().map(order -> {
-            ElderProfile elder = elders.get(order.getElderId());
-            return new SettlementOrderVO()
-                    .setId(order.getId())
-                    .setOrderNo(order.getOrderNo())
-                    .setFamilyName(MaskUtil.name(userNames.get(order.getFamilyId())))
-                    .setElderName(MaskUtil.name(elder == null ? null : elder.getName()))
-                    .setCompanionName(order.getCompanionId() == null
-                            ? null : MaskUtil.name(userNames.get(order.getCompanionId())))
-                    .setHospital(order.getHospital())
-                    .setDepartment(order.getDepartment())
-                    .setVisitTime(formatTime(order.getVisitTime()))
-                    .setFinishTime(formatTime(order.getFinishTime()))
-                    .setFee(money(order.getFee()))
-                    .setSettleAmount(money(settleAmountOf(order)))
-                    .setPaymentStatus(order.getPaymentStatus())
-                    .setPaymentStatusLabel(PaymentStatus.labelOf(order.getPaymentStatus()))
-                    .setStatus(order.getStatus())
-                    .setStatusLabel(OrderStatus.labelOf(order.getStatus()));
-        }).toList();
+        return orders.stream().map(order -> new SettlementOrderVO()
+                .setId(order.getId())
+                .setOrderNo(order.getOrderNo())
+                .setFamilyName(batch.familyName(order, OrderView.NameStyle.MASKED))
+                .setElderName(batch.elderName(order, OrderView.NameStyle.MASKED))
+                .setCompanionName(batch.companionName(order, OrderView.NameStyle.MASKED))
+                .setHospital(order.getHospital())
+                .setDepartment(order.getDepartment())
+                .setVisitTime(formatTime(order.getVisitTime()))
+                .setFinishTime(formatTime(order.getFinishTime()))
+                .setFee(OrderView.money(order.getFee()))
+                .setSettleAmount(OrderView.money(settleAmountOf(order)))
+                .setPaymentStatus(order.getPaymentStatus())
+                .setPaymentStatusLabel(PaymentStatus.labelOf(order.getPaymentStatus()))
+                .setStatus(order.getStatus())
+                .setStatusLabel(OrderStatus.labelOf(order.getStatus()))
+        ).toList();
     }
 
     private SettlementConfirmVO toConfirmVo(CompanionOrder order, boolean settledNow) {

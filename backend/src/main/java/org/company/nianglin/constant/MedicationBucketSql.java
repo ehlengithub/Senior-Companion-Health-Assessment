@@ -62,6 +62,76 @@ public final class MedicationBucketSql {
                     + "WHEN status = '" + CODE_PENDING + "' THEN '" + CODE_PENDING + "' "
                     + "ELSE '" + CODE_TAKEN + "' END";
 
+    /* ------------------------------------------------------------------ */
+    /* 派生计数：外层一律从已算好的 bucket 取值                             */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * 「补记也算漏过」这个契约的唯一写法。
+     *
+     * <p>它曾经在 5 段聚合 SQL 里被手写 5 遍（{@code OperationsMapper} 4 处 +
+     * {@code StatisticsMapper} 1 处），而一致性门只盯着其中 1 处 ——
+     * 剩下 4 处怎么漂都不会有人发现。现在只有这一份。</p>
+     *
+     * <p>用<b>谓词</b>形式而不是 {@code SUM(CASE ...)} 形式，是因为外层有时要计数、
+     * 有时要 {@code WHERE} 过滤，两种情况只能共用一个「什么算漏服」的表达式。</p>
+     */
+    public static final String PREDICATE_MISSED = "bucket IN ('" + CODE_MISSED + "', '" + CODE_LATE_TAKEN + "')";
+    /** 已服计数列（外层从 {@code bucket} 派生） */
+    public static final String COUNT_TAKEN =
+            "SUM(CASE WHEN bucket = '" + CODE_TAKEN + "' THEN 1 ELSE 0 END)";
+
+    /** 漏服计数列：含补记（{@link #PREDICATE_MISSED}） */
+    public static final String COUNT_MISSED =
+            "SUM(CASE WHEN " + PREDICATE_MISSED + " THEN 1 ELSE 0 END)";
+
+    /** 漏服计数列（补记为 0）：只计真正没补记的漏服 */
+    public static final String COUNT_MISSED_ONLY =
+            "SUM(CASE WHEN bucket = '" + CODE_MISSED + "' THEN 1 ELSE 0 END)";
+
+    /** 补记计数列：单独暴露补记桶时用（老人口径要区分「补了」与「一直没服」） */
+    public static final String COUNT_LATE_TAKEN =
+            "SUM(CASE WHEN bucket = '" + CODE_LATE_TAKEN + "' THEN 1 ELSE 0 END)";
+
+    /** 待服计数列 */
+    public static final String COUNT_PENDING =
+            "SUM(CASE WHEN bucket = '" + CODE_PENDING + "' THEN 1 ELSE 0 END)";
+
+    /* ------------------------------------------------------------------ */
+    /* 现成的 SELECT 列组                                                   */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * 三桶标准列组：{@code taken / missed / pending}（补记计入 missed）。
+     *
+     * <p>整行作为<b>一个</b>常量提供，是为了让各处 SQL 能在行首插一次而不是
+     * 在三个列表项中间插三次（Java 文本块的开引号后面必须换行，
+     * 插在行中会变成语法错误）。</p>
+     */
+    public static final String SELECT_BUCKET_COLUMNS =
+            COUNT_TAKEN + " AS taken, "
+                    + COUNT_MISSED + " AS missed, "
+                    + COUNT_PENDING + " AS pending\n";
+
+    /**
+     * 老人口径的列组：{@code lateTaken} 单独一列。
+     *
+     * <p>老人健康视图要让家属分清「补了」与「一直没服」，所以这里不能把补记
+     * 并进 {@code missed}；而运营端的漏服率要的就是「曾经漏过」的总量。
+     * 两种口径都存在，但都从同一个 {@code bucket} 派生，所以不会互相矛盾。</p>
+     */
+    public static final String SELECT_BUCKET_COLUMNS_SPLIT =
+            COUNT_TAKEN + " AS taken, "
+                    + COUNT_LATE_TAKEN + " AS lateTaken, "
+                    + COUNT_MISSED_ONLY + " AS missed, "
+                    + COUNT_PENDING + " AS pending\n";
+
+    /** 三桶列组的 {@code COALESCE} 变体（聚合到大盘，空区间要回 0 而不是 null） */
+    public static final String SELECT_BUCKET_COLUMNS_COALESCED =
+            "COALESCE(" + COUNT_TAKEN + ", 0) AS taken, "
+                    + "COALESCE(" + COUNT_MISSED + ", 0) AS missed, "
+                    + "COALESCE(" + COUNT_PENDING + ", 0) AS pending\n";
+
     private MedicationBucketSql() {
         throw new UnsupportedOperationException("常量类不允许实例化");
     }

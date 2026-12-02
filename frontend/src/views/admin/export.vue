@@ -14,6 +14,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { NlCard, NlNoticeBar } from '@/components'
 import { exportOrders, exportUsers } from '@/api/statistics'
 import { today } from '@/utils/format'
+import { ORDER_STATUS_OPTIONS } from '@/utils/labels'
 import { confirmThen } from '@/utils/confirm'
 
 const form = ref({
@@ -130,12 +131,7 @@ async function exportFile() {
         <div class="form__row">
           <label class="form__label">状态</label>
           <el-select v-model="form.status" placeholder="全部" clearable style="width: 200px">
-            <el-option label="待接单" value="PENDING" />
-            <el-option label="已接单" value="ACCEPTED" />
-            <el-option label="服务中" value="IN_SERVICE" />
-            <el-option label="已完成" value="COMPLETED" />
-            <el-option label="已评价" value="REVIEWED" />
-            <el-option label="已取消" value="CANCELLED" />
+            <el-option v-for="o in ORDER_STATUS_OPTIONS" :key="o.key" :label="o.label" :value="o.key" />
           </el-select>
         </div>
         <div class="form__row">

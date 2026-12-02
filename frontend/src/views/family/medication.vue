@@ -39,6 +39,7 @@ import {
   confirmMedication, listMedicineDict
 } from '@/api/medication'
 import { today, formatDate, formatTime, MEAL_RELATION_TEXT, labelOf } from '@/utils/format'
+import { bucketFlags, bucketText, countsAsMissed } from '@/utils/medicationBucket'
 import { confirmThen } from '@/utils/confirm'
 
 /* ====== 当前老人（多老人切换，默认第一个） ====== */
@@ -296,15 +297,8 @@ async function loadCalendar() {
     ;(data?.days || []).forEach((day) => {
       const key = day.date != null ? String(day.date) : ''
       const tasks = day.tasks || []
-      // 收口 B · P0-8：四态桶，补记不再显示为普通「已服」
-      const info = { hasTaken: false, hasLateTaken: false, hasPending: false, hasMissed: false }
-      tasks.forEach((t) => {
-        if (t.status === 'MISSED') info.hasMissed = true
-        else if (t.wasMissed && t.status === 'TAKEN') info.hasLateTaken = true
-        else if (t.status === 'PENDING') info.hasPending = true
-        else info.hasTaken = true
-      })
-      if (key) map[key] = info
+      // 四态桶口径统一走 utils/medicationBucket（补记不再显示为普通「已服」）
+      if (key) map[key] = bucketFlags(tasks)
     })
     calendarData.value = map
     calendarSummary.value = data?.summary || null
@@ -413,8 +407,8 @@ const REMIND_LEVELS = {
 
 function remindText(m) {
   if (remindLevel(m) !== 3) return REMIND_LEVELS[remindLevel(m)] || REMIND_LEVELS[1]
-  const judgedMissed = m.status === 'MISSED' || m.wasMissed
-  return judgedMissed
+  // 「已判定漏服」与日历同源（含补记），不再在本文件重写 status/wasMissed 组合
+  return countsAsMissed(m)
     ? { title: '已判定漏服', desc: '系统已升级通知并留痕，请尽快联系老人核实' }
     : { title: '长时间未确认', desc: '已超 2 小时未确认，已升级通知家属与陪诊员' }
 }
@@ -424,7 +418,7 @@ function remindLevel(m) {
   if (!m) return 0
   if (m.status === 'TAKEN') return 0
   // 后端已判定漏服的，直接三级（这是权威事实，不靠时间推算）
-  if (m.status === 'MISSED' || m.wasMissed) return 3
+  if (countsAsMissed(m)) return 3
   const planned = m.planTime ? new Date(String(m.planTime).replace(' ', 'T')).getTime() : NaN
   if (Number.isNaN(planned)) return 1
   const overdueMin = (nowTick.value - planned) / 60000
@@ -786,7 +780,7 @@ onMounted(async () => {
             <NlStatusChip
               scope="task"
               :status="m.status"
-              :text="m.wasMissed && m.status === 'TAKEN' ? '补记' : m.statusLabel"
+              :text="bucketText(m)"
             />
           </div>
 

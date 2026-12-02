@@ -131,7 +131,8 @@ class ExecutionLocationTest {
         given(redisTemplate.opsForValue()).willReturn(valueOperations);
         service = new ExecutionServiceImpl(orderMapper, checkinMapper, trackMapper, sysUserMapper,
                 companionProfileMapper, orderService, fileStorageService, messageService, progressHub,
-                new ObjectMapper(), redisTemplate, new TrackingProperties(), serviceSkuMapper);
+                new ObjectMapper(), redisTemplate, new TrackingProperties(),
+                new org.company.nianglin.service.support.sku.ServiceSkuTerms(serviceSkuMapper, 2000));
         ReflectionTestUtils.setField(service, "maxDistanceMeters", 2000);
         loginAs(COMPANION_ID, RoleConstants.COMPANION);
     }

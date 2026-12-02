@@ -58,10 +58,17 @@ class OrderTransitionServiceTest {
 
     @BeforeEach
     void setUp() {
+        // lambda 列名缓存：全局 setSql 里的 SFunction 需要它，纯单测不起容器时是空的
+        org.company.nianglin.support.MybatisLambdaCache.warmUp();
         // Mockito 默认返回 0，而 updateById 返回 0 = 乐观锁未命中 → 实现会抛
         // ORDER_ALREADY_TAKEN。先给「成功」默认值，需要失败分支的用例各自覆盖。
         org.mockito.Mockito.when(orderMapper.updateById(
                         org.mockito.ArgumentMatchers.<org.company.nianglin.entity.CompanionOrder>any()))
+                .thenReturn(1);
+        // releaseToHall 走条件更新（update(null, wrapper)），同样需要「命中」默认值
+        org.mockito.Mockito.when(orderMapper.update(
+                        org.mockito.ArgumentMatchers.<CompanionOrder>isNull(),
+                        org.mockito.ArgumentMatchers.any()))
                 .thenReturn(1);
     }
 
@@ -265,5 +272,84 @@ class OrderTransitionServiceTest {
         assertEquals(RoleConstants.COMPANION, row.getOperatorRole());
         assertEquals(0, row.getIsForce());
         assertTrue(row.getOperateTime().isAfter(before.minusSeconds(1)));
+    }
+
+    /* ================================================================== */
+    /* 退回待接单（放回大厅）：ADR-0010 的第三条写路径收编                     */
+    /* ================================================================== */
+
+    @Test
+    @DisplayName("退回待接单 → 条件更新带上清空归属列与风险回落，日志操作人是 SYSTEM")
+    void releaseToHallShouldClearAssignmentAndWriteSystemLog() {
+        CompanionOrder order = order(OrderStatus.ACCEPTED);
+        order.setCompanionId(301L);
+
+        assertTrue(transitionService.releaseToHall(order, "陪诊员账号被封禁，订单退回待接单"));
+
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper> captor =
+                ArgumentCaptor.forClass(
+                        com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper.class);
+        verify(orderMapper).update(
+                org.mockito.ArgumentMatchers.<CompanionOrder>isNull(), captor.capture());
+        String setSql = captor.getValue().getSqlSet();
+        assertTrue(setSql.contains("companion_id = NULL"), "必须清空接单人：" + setSql);
+        assertTrue(setSql.contains("accept_time = NULL"), "必须清空接单时间：" + setSql);
+        assertTrue(setSql.contains("start_time = NULL"), "必须清空开始时间：" + setSql);
+        assertTrue(setSql.contains("version = version + 1"), "必须递增 version：" + setSql);
+
+        ArgumentCaptor<org.company.nianglin.entity.OrderStatusLog> logCaptor =
+                ArgumentCaptor.forClass(org.company.nianglin.entity.OrderStatusLog.class);
+        verify(statusLogMapper).insert(logCaptor.capture());
+        assertEquals(OrderStatus.ACCEPTED.name(), logCaptor.getValue().getFromStatus());
+        assertEquals(OrderStatus.PENDING.name(), logCaptor.getValue().getToStatus());
+        assertEquals(RoleConstants.SYSTEM, logCaptor.getValue().getOperatorRole(),
+                "系统动作不能被记成某个人点的");
+        assertEquals(null, logCaptor.getValue().getOperatorId());
+    }
+
+    @Test
+    @DisplayName("退回待接单时风险显式回落 NORMAL（否则刚放回大厅就挂着上一轮的 URGENT）")
+    void releaseToHallShouldResetRisk() {
+        CompanionOrder order = order(OrderStatus.IN_SERVICE);
+        order.setCompanionId(301L);
+
+        transitionService.releaseToHall(order, "封禁");
+
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper> captor =
+                ArgumentCaptor.forClass(
+                        com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper.class);
+        verify(orderMapper).update(
+                org.mockito.ArgumentMatchers.<CompanionOrder>isNull(), captor.capture());
+        assertEquals("NORMAL", captor.getValue().getParamNameValuePairs().values().stream()
+                        .filter("NORMAL"::equals).findFirst().orElse(null),
+                "风险需要随状态一起回落，取值：" + captor.getValue().getParamNameValuePairs());
+    }
+
+    @Test
+    @DisplayName("退回待接单未命中（已被接走 / 改派）→ 返回 false 且不写日志")
+    void releaseToHallMissShouldNotWriteLog() {
+        CompanionOrder order = order(OrderStatus.ACCEPTED);
+        order.setCompanionId(301L);
+        org.mockito.Mockito.when(orderMapper.update(
+                        org.mockito.ArgumentMatchers.<CompanionOrder>isNull(),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenReturn(0);
+
+        assertTrue(!transitionService.releaseToHall(order, "封禁"));
+        verify(statusLogMapper, never()).insert(
+                org.mockito.ArgumentMatchers.<org.company.nianglin.entity.OrderStatusLog>any());
+    }
+
+    @Test
+    @DisplayName("状态非法（脏值）→ 拒绝而不是猜它该怎么回 PENDING")
+    void releaseToHallWithIllegalStatusShouldBeRejected() {
+        CompanionOrder order = new CompanionOrder();
+        order.setId(1001L);
+        order.setStatus("BOGUS");
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> transitionService.releaseToHall(order, "封禁"));
+
+        assertEquals(ResultCode.ORDER_STATUS_ILLEGAL.getCode(), ex.getCode());
     }
 }

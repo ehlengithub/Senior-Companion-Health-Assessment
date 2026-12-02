@@ -19,6 +19,7 @@ import { NlPageShell, NlAppTabBar, NlCard, NlStatusChip, NlNoticeBar, NlComplian
 import { getProfile } from '@/api/user'
 import { getTodayTasks, getMedicationCalendar, listMedicationPlans } from '@/api/medication'
 import { formatTime, today } from '@/utils/format'
+import { countBuckets, bucketFlags } from '@/utils/medicationBucket'
 import { useMonthCalendar } from '@/composables/useMonthCalendar'
 
 const pad2 = (n) => String(n).padStart(2, '0')
@@ -59,18 +60,11 @@ const calMap = computed(() => {
   for (const d of days) {
     if (!d?.date) continue
     const tasks = d.tasks || []
-    // 收口 B · P0-8：四态桶，与后端 MedicationBucket 同顺序
-    let missed = 0, lateTaken = 0, pending = 0, taken = 0
-    for (const t of tasks) {
-      if (t?.status === 'MISSED') missed++
-      else if (t?.wasMissed && t?.status === 'TAKEN') lateTaken++
-      else if (t?.status === 'PENDING') pending++
-      else taken++
-    }
-    map[d.date] = {
-      count: tasks.length, missed, lateTaken, pending, taken,
-      hasMissed: missed > 0, hasLateTaken: lateTaken > 0, hasPending: pending > 0
-    }
+    // 四态桶口径统一走 utils/medicationBucket（与后端 MedicationBucket 同源，
+    // 不再在本文件里重写一遍判定顺序）
+    const counts = countBuckets(tasks)
+    const flags = bucketFlags(tasks)
+    map[d.date] = { count: counts.total, ...counts, ...flags }
   }
   return map
 })

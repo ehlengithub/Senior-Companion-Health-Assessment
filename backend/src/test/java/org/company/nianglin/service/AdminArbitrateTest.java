@@ -12,11 +12,14 @@ import org.company.nianglin.entity.CompanionOrder;
 import org.company.nianglin.exception.BusinessException;
 import org.company.nianglin.mapper.AdminOperLogMapper;
 import org.company.nianglin.mapper.CompanionOrderMapper;
+import org.company.nianglin.mapper.OrderReadMapper;
 import org.company.nianglin.mapper.CompanionProfileMapper;
 import org.company.nianglin.mapper.OrderStatusLogMapper;
 import org.company.nianglin.mapper.SysUserMapper;
 import org.company.nianglin.security.LoginUser;
 import org.company.nianglin.service.impl.AdminServiceImpl;
+import org.company.nianglin.service.support.order.OrderNoGenerator;
+import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.service.impl.OrderServiceImpl;
 import org.company.nianglin.service.support.OperLogRecorderImpl;
 import org.company.nianglin.service.support.OrderTransitionService;
@@ -106,6 +109,19 @@ class AdminArbitrateTest {
     @Mock
     private UserNameResolver userNameResolver;
 
+    @Mock
+    private OrderReadMapper orderReadMapper;
+
+    /** 订单读取口径（ADR-0025 收口）——列表装配只问它 */
+    private OrderView orderView;
+
+    /** 发号器（ADR-0025 收口）——下单要发订单号 */
+    private OrderNoGenerator orderNoGenerator;
+
+    /** 状态写入唯一入口（ADR-0010）——封禁陪诊员放回大厅经它 */
+    @Mock
+    private OrderTransitionService orderTransitionService;
+
     /** 单实例缓存：让 selectById 每次都返回<b>同一个</b> order 对象 */
     private CompanionOrder cached;
 
@@ -115,6 +131,9 @@ class AdminArbitrateTest {
     @BeforeEach
     void setUp() {
         MybatisLambdaCache.warmUp();
+        // 本类用例不触发发号，发号器给 null 即可
+        orderNoGenerator = null;
+        orderView = new OrderView(orderReadMapper, companionProfileMapper, userNameResolver);
         loginAsAdmin();
 
         cached = order(OrderStatus.IN_SERVICE);
@@ -130,14 +149,16 @@ class AdminArbitrateTest {
                 // V3.4 智能调度：本类不碰大厅与候选推荐，两个入参用不到
                 null, new MatchingProperties(), null,
                 // ADR-0025 服务 SKU：本类不碰下单与完结校验，两个入参用不到
-                null, null);
+                // 读取口径：本类不验姓名 / 年龄
+                null, null, null, orderNoGenerator);
+
 
         adminService = new AdminServiceImpl(null, companionProfileMapper, sysUserMapper,
                 null, orderMapper, operLogMapper,
                 new OperLogRecorderImpl(operLogMapper, userNameResolver), null, null,
                 null, null, null,
                 messageService, orderService, userNameResolver, null, null, null,
-                new ObjectMapper(), null);
+                new ObjectMapper(), null, orderView, orderTransitionService);
     }
 
     @AfterEach

@@ -1,5 +1,6 @@
 package org.company.nianglin.service.impl;
 
+import org.company.nianglin.service.support.metrics.Ratios;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -231,7 +232,7 @@ public class ElderHealthServiceImpl implements ElderHealthService {
                 .setLateTaken(lateTaken)
                 .setMissed(toInt(medication == null ? null : medication.get("missed")))
                 .setPending(toInt(medication == null ? null : medication.get("pending")))
-                .setCompletionRate(ChartDataVO.percent(taken, total));
+                .setCompletionRate(Ratios.medicationTaken(taken, total));
 
         return new ElderHealthOverviewVO()
                 .setElder(elderInfo)
