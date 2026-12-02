@@ -101,7 +101,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="sos-card__copy">
         <h3 class="sos-card__title">一键 SOS 紧急求助</h3>
-        <p class="sos-card__desc">跌倒或突发不适时，点击立即拉响系统内求助铃声提醒</p>
+        <p class="sos-card__desc">跌倒或突发不适时，点击拉响本设备求助铃声</p>
       </div>
     </div>
 
@@ -115,6 +115,14 @@ onBeforeUnmount(() => {
       </span>
       <span>一键 SOS 紧急呼叫</span>
     </button>
+
+    <!-- 诚实告知边界：本功能只在本机发声，不触达任何人。
+         不得改成「已通知家属 / 已呼叫急救」之类的表述 —— 一期没有对应后端通道
+         （backend 零 emergency 端点），写成那样会让老人在真实跌倒时误以为已有人来。 -->
+    <p class="sos-card__note">
+      本铃声仅在本设备发声，<strong>不会自动通知家属或急救机构</strong>；
+      如需外部救援请同时拨打 120。
+    </p>
 
     <p v-if="lastResolvedAt" class="sos-card__history">
       上次求助已于 <span class="is-num">{{ lastResolvedAt }}</span> 确认安全并解除
@@ -307,6 +315,22 @@ onBeforeUnmount(() => {
   &__trigger-icon {
     display: inline-flex;
     align-items: center;
+  }
+
+  &__note {
+    margin: 0;
+    padding: var(--nl-space-2) var(--nl-space-3);
+    font-size: var(--nl-font-caption);
+    line-height: var(--nl-lh-caption);
+    color: var(--nl-danger-text);
+    text-align: center;
+    background: var(--nl-bg-card);
+    border: var(--nl-border-width) solid var(--nl-danger);
+    border-radius: var(--nl-radius-sm);
+
+    strong {
+      font-weight: 700;
+    }
   }
 
   &__history {

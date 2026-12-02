@@ -224,7 +224,7 @@ class OrderServiceTest {
 
         stubSku();
 
-        OrderCreateDTO dto = createDto(LocalDateTime.now().minusHours(1), null);
+        OrderCreateDTO dto = createDto(LocalDateTime.now().minusHours(1));
 
         BusinessException ex = assertThrows(BusinessException.class, () -> orderService.create(dto));
 
@@ -240,7 +240,7 @@ class OrderServiceTest {
                 .willThrow(new BusinessException(ResultCode.NO_PERMISSION_FOR_ELDER));
 
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> orderService.create(createDto(nextWeekdayAt(10), null)));
+                () -> orderService.create(createDto(nextWeekdayAt(10))));
 
         assertEquals(ResultCode.NO_PERMISSION_FOR_ELDER.getCode(), ex.getCode());
         verify(orderMapper, never()).insert(any(CompanionOrder.class));
@@ -252,7 +252,7 @@ class OrderServiceTest {
         loginAs(RoleConstants.FAMILY, FAMILY_ID);
         stubCreateHappyPath();
 
-        orderService.create(createDto(nextWeekdayAt(10), null));
+        orderService.create(createDto(nextWeekdayAt(10)));
 
         CompanionOrder saved = captureInsertedOrder();
         assertEquals(0, new BigDecimal("128.00").compareTo(saved.getFee()));
@@ -264,7 +264,7 @@ class OrderServiceTest {
         loginAs(RoleConstants.FAMILY, FAMILY_ID);
         stubCreateHappyPath();
 
-        orderService.create(createDto(nextWeekdayAt(20), null));
+        orderService.create(createDto(nextWeekdayAt(20)));
 
         CompanionOrder saved = captureInsertedOrder();
         assertEquals(0, new BigDecimal("158.00").compareTo(saved.getFee()));
@@ -276,22 +276,10 @@ class OrderServiceTest {
         loginAs(RoleConstants.FAMILY, FAMILY_ID);
         stubCreateHappyPath();
 
-        orderService.create(createDto(nextWeekendAt(10), null));
+        orderService.create(createDto(nextWeekendAt(10)));
 
         CompanionOrder saved = captureInsertedOrder();
         assertEquals(0, new BigDecimal("158.00").compareTo(saved.getFee()));
-    }
-
-    @Test
-    @DisplayName("下单：传了 fee 就用传的（价格规则不在前端）")
-    void createShouldHonourGivenFee() {
-        loginAs(RoleConstants.FAMILY, FAMILY_ID);
-        stubCreateHappyPath();
-
-        orderService.create(createDto(nextWeekdayAt(10), new BigDecimal("199.9")));
-
-        CompanionOrder saved = captureInsertedOrder();
-        assertEquals(0, new BigDecimal("199.90").compareTo(saved.getFee()));
     }
 
     @Test
@@ -300,7 +288,7 @@ class OrderServiceTest {
         loginAs(RoleConstants.FAMILY, FAMILY_ID);
         stubCreateHappyPath();
 
-        OrderCreateResultVO result = orderService.create(createDto(nextWeekdayAt(10), null));
+        OrderCreateResultVO result = orderService.create(createDto(nextWeekdayAt(10)));
 
         CompanionOrder saved = captureInsertedOrder();
         assertEquals(OrderStatus.PENDING.name(), saved.getStatus());
@@ -345,7 +333,7 @@ class OrderServiceTest {
         given(valueOperations.increment(anyString())).willReturn(null);
 
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> orderService.create(createDto(nextWeekdayAt(10), null)));
+                () -> orderService.create(createDto(nextWeekdayAt(10))));
 
         assertEquals(ResultCode.SYSTEM_ERROR.getCode(), ex.getCode());
         verify(orderMapper, never()).insert(any(CompanionOrder.class));
@@ -1223,7 +1211,7 @@ class OrderServiceTest {
         return row;
     }
 
-    private OrderCreateDTO createDto(LocalDateTime visitTime, BigDecimal fee) {
+    private OrderCreateDTO createDto(LocalDateTime visitTime) {
         OrderCreateDTO dto = new OrderCreateDTO();
         dto.setServiceSkuId(SKU_ID);
         dto.setElderId(ELDER_ID);
@@ -1232,7 +1220,6 @@ class OrderServiceTest {
         dto.setVisitTime(visitTime);
         dto.setAddress("海南省海口市秀英区秀华路19号 门诊大楼3楼");
         dto.setRemark("老人听力不好，请大声沟通");
-        dto.setFee(fee);
         return dto;
     }
 

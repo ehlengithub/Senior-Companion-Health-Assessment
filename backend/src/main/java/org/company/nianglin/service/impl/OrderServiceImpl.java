@@ -333,8 +333,9 @@ public class OrderServiceImpl implements OrderService {
         order.setRemark(clearable(dto.getRemark()));
         order.setStatus(OrderStatus.PENDING.name());
         // 价格是**下单快照**（ADR-0025）：管理员日后调 SKU 价格不影响本单。
-        // 不传 fee 时按 SKU 算；传了就按传的算（仅历史兼容，新代码不应依赖此行为）。
-        order.setFee(resolveFee(dto.getFee(), sku, dto.getVisitTime()));
+        // 金额一律由后端按 SKU 计算，客户端无法通过请求体改价 ——
+        // 否则家属传一个 fee=0.01 就能把「账单是承诺」变成一句空话。
+        order.setFee(serviceSkuService.calcFee(sku, dto.getVisitTime()));
         order.setPaymentStatus(PaymentStatus.UNPAID.name());
         order.setArbitrateFlag(0);
         // 乐观锁字段必须显式给初值：@Version 参与 UPDATE 的 WHERE 条件，
@@ -989,7 +990,8 @@ public class OrderServiceImpl implements OrderService {
      * 事后要证明「确实到院了、确实取药了」，系统里没有任何证据。</p>
      *
      * <p><b>要哪些节点由订单所属 SKU 的 {@code required_nodes} 决定（ADR-0025）</b>：
-     * 全程陪诊要 6 个、半程/短时跳过「取药」、代办类只要「出发/到院/完成」。
+     * 全程陪诊要 5 个、半程/短时跳过「离院」、代办类只要「出发/到院/完成」
+     * （「取药」不在任何 SKU 的必填集里）。
      * 一期把 {@code ARRIVE + FINISH} 写死在这里，对代办单是不成立的 ——
      * 代取报告不存在「就诊中」，更不存在「取药」。</p>
      *
@@ -1441,29 +1443,8 @@ public class OrderServiceImpl implements OrderService {
     }
 
     /* ================================================================== */
-    /* 内部工具：费用                                                       */
+    /* 内部工具：字段校验                                                   */
     /* ================================================================== */
-
-    /**
-     * 服务费：传了就用传的（只做两位小数归一），没传就按订单所属 SKU 算。
-     *
-     * <p>规则（ADR-0025）：{@code fee = sku.basePrice + (夜间或周末 ? sku.offHoursExtra : 0)}。
-     * 夜间 = {@code hour >= 18 || hour < 8}，周末 = 周六 / 周日。
-     * 公式本体在 {@code ServiceSkuServiceImpl#calcFee}，与报价接口共用 ——
-     * 这里<b>不</b>再写一份，否则又会出现「页面显示 88、入库 98」。</p>
-     *
-     * <p>为什么 {@code given} 分支保留：历史客户端 / 脚本可能带着旧口径的 {@code fee}
-     * 调用，直接报错会中断它们的调用链。新代码（含本仓库前端）一律不传。</p>
-     */
-    private BigDecimal resolveFee(BigDecimal given, ServiceSku sku, LocalDateTime visitTime) {
-        if (given != null) {
-            if (given.signum() < 0) {
-                throw new BusinessException(ResultCode.PARAM_ERROR, "服务费不能为负数");
-            }
-            return given.setScale(2, RoundingMode.HALF_UP);
-        }
-        return serviceSkuService.calcFee(sku, visitTime);
-    }
 
     /**
      * 按 SKU 的必填开关判定一个下单字段。

@@ -77,9 +77,8 @@ class OrderFeeItemTest {
      *
      * <p><b>ADR-0025 起不再是「有一条 ARRIVE 就够」</b>：完结校验读订单所属 SKU 的
      * {@code required_nodes}（{@code OrderServiceImpl#requireCheckinProof}）。
-     * 1007 是 ESCORT（V19 回填），必填集是
-     * {@code DEPART,ARRIVE,IN_CONSULT,LEAVE,FINISH}（「取药」刻意不在集内 ——
-     * 大夫没开药的单子也该能完结）。</p>
+     * 1007 是 V19 之前创建的在途单 —— 迁移只给已终态订单回填 {@code service_sku_id}，
+     * 在途单保留 NULL，完结校验走「到院 + 完成」兜底（不追溯收紧在途订单的合同）。</p>
      *
      * <p>种子给 1007 只造了 DEPART，所以这里<b>只补缺失的那些</b>：
      * {@code order_checkin} 有 {@code uk_order_node(order_id, node)} 唯一索引，

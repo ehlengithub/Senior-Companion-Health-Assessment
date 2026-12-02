@@ -75,7 +75,14 @@ export const useOrderDraftStore = defineStore('orderDraft', {
     setServiceSku(sku) {
       const changed = (this.serviceSku?.id || null) !== (sku?.id || null)
       this.serviceSku = sku || null
-      if (changed) this.department = ''
+      if (changed) {
+        this.department = ''
+        // 切到不需要医院的 SKU（代送资料）时，上一次陪诊选的医院必须清掉 ——
+        // 否则 step2/step3 会把旧医院地址当成这次的服务地址提交（ADR-0025）
+        if (this.serviceSku && this.serviceSku.requiresHospital === false) {
+          this.hospital = null
+        }
+      }
     },
 
     /**

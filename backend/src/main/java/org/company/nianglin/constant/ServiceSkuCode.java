@@ -29,7 +29,7 @@ import lombok.Getter;
 @Getter
 public enum ServiceSkuCode {
 
-    /** 全程陪诊：现有标准服务，6 个打卡节点全要 */
+    /** 全程陪诊：现有标准服务，必填 5 个节点（「取药」不在必填集） */
     ESCORT("全程陪诊"),
 
     /** 半程陪同：跳过「取药」 */
