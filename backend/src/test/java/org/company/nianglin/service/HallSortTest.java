@@ -24,6 +24,7 @@ import org.company.nianglin.mapper.OrderStatusLogMapper;
 import org.company.nianglin.mapper.SysUserMapper;
 import org.company.nianglin.security.LoginUser;
 import org.company.nianglin.service.support.UserNameResolver;
+import org.company.nianglin.service.support.order.OrderNoGenerator;
 import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.service.impl.OrderServiceImpl;
 import org.company.nianglin.service.support.matching.OrderMatchRank;
@@ -128,6 +129,9 @@ class HallSortTest {
     /** 订单读取口径（ADR-0025 收口）——列表装配只问它 */
     private OrderView orderView;
 
+    /** 发号器（ADR-0025 收口）——下单要发订单号 */
+    private OrderNoGenerator orderNoGenerator;
+
     @Mock
     private ElderService elderService;
 
@@ -160,6 +164,7 @@ class HallSortTest {
         // 纯 Mockito 单测不起 Spring 容器，lambda 列名缓存是空的，wrapper 会抛
         // "can not find lambda cache"。详见 MybatisLambdaCache。
         MybatisLambdaCache.warmUp();
+        orderNoGenerator = new OrderNoGenerator(orderMapper, redisTemplate);
         orderView = new OrderView(orderReadMapper, companionProfileMapper, userNameResolver);
 
         fulfillmentProperties = new FulfillmentProperties();
@@ -171,7 +176,7 @@ class HallSortTest {
                 null, orderFeeItemService, fulfillmentService, fulfillmentProperties,
                 matchingService, matchingProperties, null,
                 // ADR-0025 服务 SKU：本类只测大厅排序，两个入参用不到
-                null, orderView, null);
+                null, orderView, null, orderNoGenerator);
 
         loginAsCompanion();
     }

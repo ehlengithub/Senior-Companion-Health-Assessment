@@ -26,6 +26,7 @@ import org.company.nianglin.mapper.ServiceSkuMapper;
 import org.company.nianglin.mapper.SysUserMapper;
 import org.company.nianglin.security.LoginUser;
 import org.company.nianglin.service.support.UserNameResolver;
+import org.company.nianglin.service.support.order.OrderNoGenerator;
 import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.service.impl.OrderServiceImpl;
 import org.company.nianglin.service.support.OrderTransitionService;
@@ -114,6 +115,9 @@ class OrderCompleteCheckinTest {
     /** 订单读取口径（ADR-0025 收口） */
     private OrderView orderView;
 
+    /** 发号器（ADR-0025 收口）——下单要发订单号 */
+    private OrderNoGenerator orderNoGenerator;
+
     @Mock
     private ServiceSkuService serviceSkuService;
 
@@ -125,6 +129,8 @@ class OrderCompleteCheckinTest {
     @BeforeEach
     void setUp() {
         MybatisLambdaCache.warmUp();
+        // 本类用例不触发发号，发号器给 null 即可
+        orderNoGenerator = null;
         orderView = new OrderView(orderReadMapper, companionProfileMapper, userNameResolver);
         loginAsCompanion();
 
@@ -137,7 +143,7 @@ class OrderCompleteCheckinTest {
                 null, new MatchingProperties(), orderCheckinMapper,
                 // ADR-0025 服务 SKU：本类自己 provide，见下方 SKU 用例
                 serviceSkuService, orderView,
-                new org.company.nianglin.service.support.sku.ServiceSkuTerms(serviceSkuMapper, 2000));
+                new org.company.nianglin.service.support.sku.ServiceSkuTerms(serviceSkuMapper, 2000), orderNoGenerator);
     }
 
     @AfterEach

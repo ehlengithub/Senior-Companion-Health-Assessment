@@ -24,6 +24,7 @@ import org.company.nianglin.mapper.OrderStatusLogMapper;
 import org.company.nianglin.mapper.SysUserMapper;
 import org.company.nianglin.security.LoginUser;
 import org.company.nianglin.service.support.UserNameResolver;
+import org.company.nianglin.service.support.order.OrderNoGenerator;
 import org.company.nianglin.service.support.order.OrderView;
 import org.company.nianglin.service.impl.OrderServiceImpl;
 import org.company.nianglin.service.support.OrderTransitionService;
@@ -108,11 +109,16 @@ class OrderAcceptRejectTest {
     /** 订单读取口径（ADR-0025 收口） */
     private OrderView orderView;
 
+    /** 发号器（ADR-0025 收口）——下单要发订单号 */
+    private OrderNoGenerator orderNoGenerator;
+
     private OrderServiceImpl orderService;
 
     @BeforeEach
     void setUp() {
         MybatisLambdaCache.warmUp();
+        // 本类用例不触发发号，发号器给 null 即可
+        orderNoGenerator = null;
         orderView = new OrderView(orderReadMapper, companionProfileMapper, userNameResolver);
         loginAsCompanion();
 
@@ -124,7 +130,7 @@ class OrderAcceptRejectTest {
                 transitionService, orderFeeItemService, null, new FulfillmentProperties(),
                 null, new MatchingProperties(), orderCheckinMapper,
                 // ADR-0025 服务 SKU
-                null, orderView, null);
+                null, orderView, null, orderNoGenerator);
     }
 
     @AfterEach
