@@ -8,7 +8,7 @@ import { useUserStore } from '@/store/modules/user'
  * 设计依据：AGENTS.md §3.9 / docs/design/design.md §1.4
  *
  * - 公开页（meta.public）直接放行
- * - 未登录访问 / → 产品主页 landing（public/ 静态页，整页跳出，见 LANDING_PAGE）
+ * - 访问 / → 产品主页 landing（默认入口，public/ 静态页，整页跳出，见 LANDING_PAGE）
  * - 未登录访问业务页 → /login?redirect=<原地址>
  * - 已登录访问 /login → 回角色主页（带合法 redirect 时先过白名单再回跳）
  * - 角色不匹配 → /error/403?from=<原地址>（不再静默弹回主页，P1-6）
@@ -27,7 +27,7 @@ export const ROLE_HOME = {
 
 /**
  * 产品主页（landing）。public/ 下的静态页，不在路由表里：
- * 未登录访问 / 时守卫用 window.location 整页跳过去（e2e 常量 ROUTES.landing 与此对应）。
+ * 访问 / 时守卫用 window.location 整页跳过去（e2e 常量 ROUTES.landing 与此对应）。
  */
 export const LANDING_PAGE = '/landing/index.html'
 
@@ -96,16 +96,13 @@ router.beforeEach(async (to, from, next) => {
 
   const userStore = useUserStore()
 
-  // 根路径分流：已登录 → 角色主页；未登录 → 产品主页（landing）
+  // 根路径 = 应用默认入口：无论登录态，一律整页跳到产品主页（landing）。
+  // landing 是 public/ 静态页、不在路由表里，必须整页跳出：
+  // next({ path }) 会被 /:pathMatch 兜底路由拦去 404，只能用 window.location。
+  // 已登录用户仍可通过登录回跳或直接输入业务页 URL 进入角色主页。
   if (to.path === '/' || to.path === '') {
-    if (userStore.isLogin) {
-      next({ path: roleHomePath(userStore.role), replace: true })
-    } else {
-      // landing 是 public/ 静态页、不在路由表里，必须整页跳出：
-      // next({ path }) 会被 /:pathMatch 兜底路由拦去 404，只能用 window.location
-      window.location.assign(LANDING_PAGE)
-      next(false)
-    }
+    window.location.assign(LANDING_PAGE)
+    next(false)
     return
   }
 
