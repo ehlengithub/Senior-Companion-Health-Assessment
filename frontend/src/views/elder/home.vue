@@ -17,7 +17,7 @@ import { useRouter } from 'vue-router'
 import { FirstAidKit, Bell } from '@element-plus/icons-vue'
 import {
   NlPhoneShell, NlDesktopShell, NlAppTabBar, NlCard, NlAvatar, NlStatusChip,
-  NlSkeleton, NlEmpty, NlNoticeBar, NlUserMenu
+  NlSkeleton, NlEmpty, NlNoticeBar, NlUserMenu, NlSosPanel
 } from '@/components'
 import { useAppStore } from '@/store/modules/app'
 import { useUserStore } from '@/store/modules/user'
@@ -189,6 +189,9 @@ function goMedication() {
       </div>
     </NlCard>
 
+    <!-- ==================== 一键 SOS 紧急求助（系统内铃声提醒） ==================== -->
+    <NlSosPanel :elder-name="displayName" />
+
     <!-- ==================== 我的健康（V3.2 老人健康协同中心） ==================== -->
     <NlCard>
       <template #title>
@@ -343,6 +346,9 @@ function goMedication() {
         </div>
       </div>
     </NlCard>
+
+    <!-- 一键 SOS 紧急求助（系统内铃声提醒） -->
+    <NlSosPanel :elder-name="displayName" />
 
     <!-- 今日服药提醒 -->
     <NlCard>

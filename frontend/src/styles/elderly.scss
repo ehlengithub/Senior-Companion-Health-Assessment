@@ -150,7 +150,8 @@ html.elderly-mode {
      ⚠️ 必须写在全局而不是组件 scoped 里（同下方 Tab Bar 的 :global() 踩坑原因），
      且要 !important + 多级选择器 —— 组件的 .nl-404__svg[data-v] 样式在运行期
      后插入 <head>，同特异性会被它盖回去。 */
-  .nl-404 .nl-404__svg {
+  .nl-404 .nl-404__svg,
+  .sos-modal .sos-modal__beacon.is-ringing {
     animation: none !important;
   }
 
