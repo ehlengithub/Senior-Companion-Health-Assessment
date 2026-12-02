@@ -35,8 +35,10 @@ import {
 } from '@/api/execution'
 import { getCompanionVitals, withdrawCompanionVital } from '@/api/vitalSign'
 import { formatVisitTime, formatMoney, formatTime, formatDateTime } from '@/utils/format'
+import { checkinNodeText, TEXT_SCENE } from '@/utils/labels'
 import { confirmThen } from '@/utils/confirm'
 import { useLocationReporter } from '@/composables/useLocationReporter'
+import { useOrderGuard } from '@/composables/useOrderGuard'
 
 const route = useRoute()
 /**
@@ -56,21 +58,24 @@ const NODE_KEYS = ['DEPART', 'ARRIVE', 'IN_CONSULT', 'TAKE_MEDICINE', 'LEAVE', '
  * `order_checkin.node_sort` 的唯一索引语义、前端与 E2E 三处，
  * 收益只有「文案更准确一句」。</p>
  */
-const NODE_LABELS = {
-  DEPART: '出发',
-  ARRIVE: '到达医院',
-  IN_CONSULT: '就诊中',
-  TAKE_MEDICINE: '取药',
-  LEAVE: '离开医院',
-  FINISH: '订单完成'
+/**
+ * 节点文案一律取 utils/labels（「陪诊员动作视角」场景），不再在本文件维护第三张表。
+ *
+ * <p>原先这里自建一份、`family/order-detail.vue` 一份、`utils/format.js` 一份（零引用），
+ * 同一个 `ARRIVE` 在三处分别叫「到达医院」「已到达医院」「到院」。
+ * 代办类（ADR-0025）的地点措辞也一并由那边按 `serviceType` 覆盖 ——
+ * 代取药的目的地是药房，写「到达医院」是假话。</p>
+ */
+function nodeLabel(node) {
+  return checkinNodeText(node, {
+    scene: TEXT_SCENE.COMPANION_ACTION,
+    serviceType: progress.value?.serviceType || order.value?.serviceType
+  })
 }
-const NODE_LABELS_PICKUP = { ...NODE_LABELS, ARRIVE: '到达服务地点' }
 
-/** 该订单的节点中文文案（代办类把「到达医院」换成「到达服务地点」） */
+/** 该订单的节点中文文案（代办类的地点措辞由 utils/labels 按 serviceType 覆盖） */
 const nodeLabels = computed(() =>
-  progress.value?.serviceType && progress.value.serviceType !== 'ESCORT'
-    ? NODE_LABELS_PICKUP
-    : NODE_LABELS
+  Object.fromEntries(NODE_KEYS.map((node) => [node, nodeLabel(node)]))
 )
 
 /** 该 SKU 的必填节点集合；空集合表示后端没给（历史订单），此时不额外标注 */
@@ -413,16 +418,13 @@ async function refreshLocation() {
 /**
  * URL 里的订单 id 与页面正在展示的订单 id 是否一致。
  *
- * 路由复用组件实例时存在一个竞态窗口：URL 已经换成 B，详情还没回来，
- * 页面显示的仍是 A。此时打卡 / 开始服务会作用到 B 这一单 —— 用户看到的是 A，
- * 记的却是 B 的账。
+ * 实现细节已收进 `composables/useOrderGuard`。注意与其它三页的差别：
+ * 本页在进度快照里也可能拿到 `orderId`（详情未回来时），因此显示值取两者的首个非空。
  */
-function isDisplayedOrderCurrent() {
-  const shown = order.value?.id ?? progress.value?.orderId
-  // 详情里没有 id 时没有可比对的基准，不做拦截（避免把用户锁死在页面上）
-  if (shown == null) return true
-  return String(shown) === String(orderId.value)
-}
+const { canAct: isDisplayedOrderCurrent } = useOrderGuard(
+  orderId,
+  () => order.value ?? progress.value
+)
 
 async function doCheckin() {
   const node = progress.value?.nextNode
@@ -446,11 +448,11 @@ async function doCheckin() {
       address: loc.addr || undefined,
       photos: photoUrls.value.length ? [...photoUrls.value] : undefined
     })
-    ElMessage.success(`「${nodeLabels.value[node] || NODE_LABELS[node]}」打卡成功`)
+    ElMessage.success(`「${nodeLabels.value[node]}」打卡成功`)
     // M5 验收：打卡后 3 秒内必须有显性提醒（老人对静默反馈无感知）
     ElNotification({
       title: '打卡成功',
-      message: `「${nodeLabels.value[node] || NODE_LABELS[node]}」已记录`,
+      message: `「${nodeLabels.value[node]}」已记录`,
       type: 'success',
       duration: 3000
     })

@@ -20,6 +20,7 @@ import {
 import { useResponsive } from '@/composables/useResponsive'
 import { listAllOrders } from '@/api/admin'
 import { formatDateTime, formatMoney } from '@/utils/format'
+import { ORDER_STATUS_OPTIONS } from '@/utils/labels'
 import { usePagedList } from '@/composables/usePagedList'
 
 const filter = ref({ status: '', date: null, keyword: '' })
@@ -121,12 +122,7 @@ onMounted(loadList)
         style="width: 140px"
         @change="onFilterChange"
       >
-        <el-option label="待接单" value="PENDING" />
-        <el-option label="已接单" value="ACCEPTED" />
-        <el-option label="服务中" value="IN_SERVICE" />
-        <el-option label="已完成" value="COMPLETED" />
-        <el-option label="已评价" value="REVIEWED" />
-        <el-option label="已取消" value="CANCELLED" />
+        <el-option v-for="o in ORDER_STATUS_OPTIONS" :key="o.key" :label="o.label" :value="o.key" />
       </el-select>
       <el-date-picker
         v-model="filter.date"
